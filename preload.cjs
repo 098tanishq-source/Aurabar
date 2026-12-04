@@ -1,38 +1,24 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('electronAPI', {
+const api = {
+  sendKey: (action) => ipcRenderer.send('send-key', action),
+  seekMedia: (seconds) => ipcRenderer.send('seek-media', seconds),
+  getLiveMedia: () => ipcRenderer.invoke('get-live-media'),
   onLiveMediaData: (callback) => {
-    const listener = (_e, data) => callback(data);
-    ipcRenderer.on('live-media-data', listener);
-    return () => ipcRenderer.removeListener('live-media-data', listener);
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on('live-media-data', handler);
+    return () => ipcRenderer.removeListener('live-media-data', handler);
   },
   onTelemetryData: (callback) => {
-    const listener = (_e, data) => callback(data);
-    ipcRenderer.on('telemetry-data', listener);
-    return () => ipcRenderer.removeListener('telemetry-data', listener);
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on('telemetry-data', handler);
+    return () => ipcRenderer.removeListener('telemetry-data', handler);
   },
-  onSimulatedKnobStep: (callback) => {
-    const listener = (_event, dir) => callback(dir);
-    ipcRenderer.on('simulated-knob-step', listener);
-    return () => ipcRenderer.removeListener('simulated-knob-step', listener);
-  },
-  onSimulatedMacroKey: (callback) => {
-    const listener = (_e, data) => callback(data);
-    ipcRenderer.on('simulated-macro-key', listener);
-    return () => ipcRenderer.removeListener('simulated-macro-key', listener);
-  },
-  onOpenSpotifyDeck: (callback) => {
-    const listener = () => callback();
-    ipcRenderer.on('open-spotify-deck', listener);
-    return () => ipcRenderer.removeListener('open-spotify-deck', listener);
-  },
+  launchApp: (config) => ipcRenderer.send('launch-app-target', config),
+  setVolumeStep: (dir) => ipcRenderer.send('set-volume-step', dir),
+  selectExecutable: () => ipcRenderer.invoke('select-executable-file'),
+  exitApp: () => ipcRenderer.send('exit-app')
+};
 
-  getLiveMedia: () => ipcRenderer.invoke('get-live-media'),
-  seekMedia: (seconds) => ipcRenderer.send('seek-media', seconds),
-  sendKey: (action) => ipcRenderer.send('send-key', action),
-  setVolumeStep: (direction) => ipcRenderer.send('set-volume-step', direction),
-  launchAppTarget: (appConfig) => ipcRenderer.send('launch-app-target', appConfig),
-  triggerMacroAction: (key) => ipcRenderer.send('trigger-macro-action', key),
-  exitApp: () => ipcRenderer.send('exit-app'),
-  selectExecutableFile: () => ipcRenderer.invoke('select-executable-file')
-});
+contextBridge.exposeInMainWorld('electronAPI', api);
+contextBridge.exposeInMainWorld('api', api);

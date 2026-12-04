@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "h5JPbPOJqnA=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\tanis\\OneDrive\\Desktop\\Aurabar\\aurabar-dashboard\\native\\aurabar-media-bridge\\AuraBarMediaBridge.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\tanis\\.nuget\\packages\\microsoft.windows.sdk.net.ref\\10.0.19041.56\\microsoft.windows.sdk.net.ref.10.0.19041.56.nupkg.sha512"
+  ],
+  "logs": []
+}
