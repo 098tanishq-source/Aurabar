@@ -54,7 +54,27 @@ function WeatherIconCloud({ size = 18 }) {
 }
 
 function ClockFace({ timeString }) {
-  const [hours, minutes] = (timeString || '21:23').split(':');
+  const [liveNow, setLiveNow] = useState(() => new Date());
+
+  useEffect(() => {
+    let frameId;
+    const tick = () => {
+      setLiveNow(new Date());
+      frameId = requestAnimationFrame(tick);
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, []);
+
+  const hours = String(liveNow.getHours()).padStart(2, '0');
+  const minutes = String(liveNow.getMinutes()).padStart(2, '0');
+  const seconds = liveNow.getSeconds();
+  const millis = liveNow.getMilliseconds();
+
+  // Continuous 60 FPS sweeping seconds angle (0..360 deg)
+  const secExact = seconds + millis / 1000;
+  const secAngle = secExact * 6;
+  const activeTickIdx = Math.floor((secExact / 60) * 48) % 48;
   const ticks = Array.from({ length: 48 }, (_, i) => i);
 
   return (
@@ -73,10 +93,13 @@ function ClockFace({ timeString }) {
         overflow: 'hidden'
       }}
     >
-      <div style={{ position: 'absolute', inset: '6px', pointerEvents: 'none' }}>
+      {/* 48-Tick Outer Dial with Sweeping Active Highlight */}
+      <div style={{ position: 'absolute', inset: '6px', pointerEvents: 'none', zIndex: 1 }}>
         {ticks.map((t) => {
           const angle = (t / 48) * 360;
           const isQuarter = t % 12 === 0;
+          const isActiveTick = t === activeTickIdx;
+          const isTrailTick = t === (activeTickIdx + 47) % 48 || t === (activeTickIdx + 46) % 48;
           return (
             <div
               key={t}
@@ -84,9 +107,16 @@ function ClockFace({ timeString }) {
                 position: 'absolute',
                 top: 0,
                 left: '50%',
-                width: isQuarter ? '2px' : '1px',
-                height: isQuarter ? '7px' : '4px',
-                backgroundColor: isQuarter ? '#0f172a' : '#cbd5e1',
+                width: isActiveTick ? '2.5px' : isQuarter ? '2px' : '1px',
+                height: isActiveTick ? '9px' : isQuarter ? '7px' : '4px',
+                borderRadius: '999px',
+                backgroundColor: isActiveTick
+                  ? '#ff3b30'
+                  : isTrailTick
+                  ? 'rgba(255, 59, 48, 0.45)'
+                  : isQuarter
+                  ? '#0f172a'
+                  : '#cbd5e1',
                 transformOrigin: '50% 66px',
                 transform: `translateX(-50%) rotate(${angle}deg)`
               }}
@@ -95,6 +125,7 @@ function ClockFace({ timeString }) {
         })}
       </div>
 
+      {/* Crisp Digital Time Centerpiece */}
       <div
         style={{
           display: 'flex',
@@ -107,10 +138,65 @@ function ClockFace({ timeString }) {
           zIndex: 2
         }}
       >
-        <span>{hours || '21'}</span>
-        <span style={{ margin: '0 1px', opacity: 0.85 }}>:</span>
-        <span>{minutes || '23'}</span>
+        <span>{hours}</span>
+        <span style={{ margin: '0 1px', opacity: seconds % 2 === 0 ? 0.9 : 0.45, transition: 'opacity 0.25s ease' }}>:</span>
+        <span>{minutes}</span>
       </div>
+
+      {/* 60 FPS Sweeping Red Seconds Hand (Apple Watch Style) */}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          pointerEvents: 'none',
+          zIndex: 4,
+          transform: `rotate(${secAngle}deg)`
+        }}
+      >
+        {/* Main Sweeping Needle + Counterweight Tail */}
+        <div
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: '13px',
+            width: '2px',
+            height: '74px',
+            backgroundColor: '#ff3b30',
+            borderRadius: '999px',
+            transform: 'translateX(-50%)',
+            boxShadow: '0 0 6px rgba(255, 59, 48, 0.5)'
+          }}
+        />
+        {/* Sweeping Tip Dot */}
+        <div
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: '11px',
+            width: '5px',
+            height: '5px',
+            borderRadius: '50%',
+            backgroundColor: '#ff3b30',
+            transform: 'translateX(-50%)',
+            boxShadow: '0 0 8px rgba(255, 59, 48, 0.7)'
+          }}
+        />
+      </div>
+
+      {/* Center Pivot Cap */}
+      <div
+        style={{
+          position: 'absolute',
+          width: '8px',
+          height: '8px',
+          borderRadius: '50%',
+          backgroundColor: '#ff3b30',
+          border: '2px solid #ffffff',
+          boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
+          zIndex: 5,
+          pointerEvents: 'none'
+        }}
+      />
     </div>
   );
 }
@@ -166,14 +252,27 @@ export default function HomeDashboard({
   for (let i = 0; i < startOffset; i++) calendarGrid.push(null);
   for (let d = 1; d <= daysInMonth; d++) calendarGrid.push(d);
 
-  const isPlaying = media?.status === 'Playing';
+  const isPlaying = media?.status === 'Playing' || Boolean(media?.isPlaying);
+  const appIdLower = (media?.appId || '').toLowerCase();
+  const isYTMusic =
+    media?.source === 'ytmusic' ||
+    appIdLower.includes('brave') ||
+    appIdLower.includes('chrome') ||
+    appIdLower.includes('edge') ||
+    appIdLower.includes('firefox');
+  const isSpotifyActive = !isYTMusic && (media?.source === 'spotify' || appIdLower.includes('spotify'));
   const songTitle = media?.title && media.title !== 'Spotify Ready' ? media.title : 'EVIL JORDAN';
-  const artistName = media?.artist && media.artist !== 'Play a song on Spotify' ? media.artist : 'Playboi Carti';
+  const artistName =
+    media?.artist &&
+    media.artist !== 'Play a song on Spotify' &&
+    media.artist !== 'Play a song on Spotify or YT Music'
+      ? media.artist
+      : 'Playboi Carti';
   const coverUrl = media?.albumCover || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=300';
 
   const dockApps = [
-    { id: 'spotify', name: 'Spotify', img: resolveIcon('spotify', ['spotify']), action: onOpenSpotifyDeck },
-    { id: 'ytmusic', name: 'YT Music', img: resolveIcon('ytmusic', ['ytmusic', 'yt_music', 'youtube']), action: () => onLaunchApp({ name: 'YT Music', url: 'https://music.youtube.com' }) },
+    { id: 'spotify', name: 'Spotify', img: resolveIcon('spotify', ['spotify']), action: () => onLaunchApp({ name: 'Spotify' }) },
+    { id: 'ytmusic', name: 'YT Music', img: resolveIcon('ytmusic', ['ytmusic', 'yt_music', 'youtube']), action: () => onLaunchApp({ name: 'YT Music' }) },
     { id: 'valo', name: 'Valorant', img: resolveIcon('valo', ['valo', 'valorant']), action: () => onLaunchApp({ name: 'Valorant' }) },
     { id: 'discord', name: 'Discord', img: resolveIcon('discord', ['discord']), action: () => onLaunchApp({ name: 'Discord' }) },
     { id: 'brave', name: 'Brave', img: resolveIcon('brave', ['brave']), action: () => onLaunchApp({ name: 'Brave' }) },
@@ -714,6 +813,28 @@ export default function HomeDashboard({
             </div>
 
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '3px' }}>
+                <span
+                  style={{
+                    width: '6px',
+                    height: '6px',
+                    borderRadius: '50%',
+                    backgroundColor: isYTMusic ? '#ff0000' : '#1db954',
+                    boxShadow: isPlaying ? `0 0 6px ${isYTMusic ? '#ff0000' : '#1db954'}` : 'none'
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 800,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                    color: isYTMusic ? '#dc2626' : '#15803d'
+                  }}
+                >
+                  {isYTMusic ? 'YT Music' : 'Spotify'}
+                </span>
+              </div>
               <div
                 style={{
                   fontSize: '11px',
@@ -791,6 +912,7 @@ export default function HomeDashboard({
           onMouseLeave={handleDockMouseLeave}
           style={{
             pointerEvents: 'auto',
+            WebkitAppRegion: 'no-drag',
             height: '56px',
             backgroundColor: 'rgba(255, 255, 255, 0.16)',
             backdropFilter: 'blur(36px) saturate(220%)',
@@ -822,7 +944,11 @@ export default function HomeDashboard({
               }
             }
 
-            const isAppOpen = openedApps.includes(app.name);
+            const isAppOpen =
+              openedApps.includes(app.name) ||
+              (app.id === 'ytmusic' && isYTMusic && isPlaying) ||
+              (app.id === 'brave' && isYTMusic && isPlaying) ||
+              (app.id === 'spotify' && isSpotifyActive && isPlaying);
 
             return (
               <div

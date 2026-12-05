@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AuraBarMediaBridge")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+126380daf5e8f57cb70787a9a8198939c5a2994e")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+3c1f7c09af5c8f1e54daafd7ba1a649c71711f04")]
 [assembly: System.Reflection.AssemblyProductAttribute("AuraBarMediaBridge")]
 [assembly: System.Reflection.AssemblyTitleAttribute("AuraBarMediaBridge")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

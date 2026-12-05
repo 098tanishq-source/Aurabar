@@ -79,9 +79,26 @@ namespace AuraBar.MediaBridge
                 if (_manager == null) return;
 
                 var sessions = _manager.GetSessions();
-                var selected = sessions.FirstOrDefault(s => 
-                    (s.SourceAppUserModelId ?? "").Contains("Spotify", StringComparison.OrdinalIgnoreCase)) 
-                    ?? _manager.GetCurrentSession();
+                GlobalSystemMediaTransportControlsSession? selected = null;
+
+                // Priority 1: Whichever session is actively Playing right now (Brave/YT Music, Spotify, Edge, etc.)
+                foreach (var session in sessions)
+                {
+                    try
+                    {
+                        var playback = session.GetPlaybackInfo();
+                        if (playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                        {
+                            selected = session;
+                            break;
+                        }
+                    }
+                    catch { }
+                }
+
+                // Priority 2: Windows current session, then first available
+                selected ??= _manager.GetCurrentSession();
+                selected ??= sessions.FirstOrDefault();
 
                 if (_activeSession?.SourceAppUserModelId != selected?.SourceAppUserModelId)
                 {
@@ -113,7 +130,7 @@ namespace AuraBar.MediaBridge
 
         private static void OnPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
         {
-            _ = EmitCurrentSnapshotAsync();
+            RefreshActiveSession();
         }
 
         private static void OnTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
@@ -128,14 +145,7 @@ namespace AuraBar.MediaBridge
                 try
                 {
                     await Task.Delay(1000, token);
-                    if (_activeSession != null)
-                    {
-                        var playback = _activeSession.GetPlaybackInfo();
-                        if (playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
-                        {
-                            await EmitCurrentSnapshotAsync();
-                        }
-                    }
+                    RefreshActiveSession();
                 }
                 catch (TaskCanceledException) { break; }
                 catch { }
@@ -161,6 +171,7 @@ namespace AuraBar.MediaBridge
                     position = 0,
                     duration = 0,
                     appId = "",
+                    source = "none",
                     thumbnailBase64 = ""
                 });
                 return;
@@ -208,6 +219,21 @@ namespace AuraBar.MediaBridge
                     catch { }
                 }
 
+                string appId = session.SourceAppUserModelId ?? "";
+                string source = "other";
+                if (appId.Contains("Spotify", StringComparison.OrdinalIgnoreCase))
+                {
+                    source = "spotify";
+                }
+                else if (appId.Contains("Brave", StringComparison.OrdinalIgnoreCase) ||
+                         appId.Contains("Chrome", StringComparison.OrdinalIgnoreCase) ||
+                         appId.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
+                         appId.Contains("Edge", StringComparison.OrdinalIgnoreCase) ||
+                         appId.Contains("Firefox", StringComparison.OrdinalIgnoreCase))
+                {
+                    source = "ytmusic";
+                }
+
                 EmitJson(new
                 {
                     title = mediaProps?.Title ?? "",
@@ -216,7 +242,8 @@ namespace AuraBar.MediaBridge
                     isPlaying = isPlaying,
                     position = positionSec,
                     duration = durationSec,
-                    appId = session.SourceAppUserModelId ?? "",
+                    appId = appId,
+                    source = source,
                     thumbnailBase64 = thumbBase64
                 });
             }

@@ -1,24 +1,55 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import HomeDashboard from './components/HomeDashboard';
 import SpotifyCarThing from './components/SpotifyCarThing';
+import YTMusicDeck from './components/YTMusicDeck';
+import DynamicNotch from './components/notch/DynamicNotch';
+
+const IDLE_SPOTIFY = {
+  title: '',
+  artist: '',
+  album: '',
+  status: 'Paused',
+  isPlaying: false,
+  position: 0,
+  duration: 0,
+  appId: '',
+  source: 'spotify',
+  albumCover: ''
+};
+
+const IDLE_YTMUSIC = {
+  title: '',
+  artist: '',
+  album: '',
+  status: 'Paused',
+  isPlaying: false,
+  position: 0,
+  duration: 0,
+  appId: '',
+  source: 'ytmusic',
+  albumCover: ''
+};
+
+function classifySource(data) {
+  if (data?.source === 'spotify' || data?.source === 'ytmusic') return data.source;
+  const appId = (data?.appId || '').toLowerCase();
+  if (appId.includes('spotify')) return 'spotify';
+  if (appId.includes('brave') || appId.includes('chrome') || appId.includes('edge') || appId.includes('firefox')) {
+    return 'ytmusic';
+  }
+  return 'other';
+}
 
 export default function App() {
-  const [isSpotifyDeckOpen, setIsSpotifyDeckOpen] = useState(false);
-  const [embeddedApp, setEmbeddedApp] = useState(null);
-  const [isEmbeddedMinimized, setIsEmbeddedMinimized] = useState(false);
-
-  const [openedApps, setOpenedApps] = useState(['Spotify']);
+  // null | 'spotify' | 'ytmusic'
+  const [activeDeck, setActiveDeck] = useState(null);
+  const [openedApps, setOpenedApps] = useState([]);
   const [volume, setVolume] = useState(74);
 
-  const [media, setMedia] = useState({
-    title: 'Starboy',
-    artist: 'The Weeknd',
-    album: 'Starboy',
-    status: 'Paused',
-    position: 20,
-    duration: 230,
-    albumCover: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=300'
-  });
+  const [media, setMedia] = useState(IDLE_SPOTIFY);
+  const [spotifyMedia, setSpotifyMedia] = useState(IDLE_SPOTIFY);
+  const [ytMusicMedia, setYtMusicMedia] = useState(IDLE_YTMUSIC);
+  const [ytmQueue, setYtmQueue] = useState({ connected: false, items: [] });
 
   const [telemetry, setTelemetry] = useState({
     cpu: 18,
@@ -32,19 +63,15 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState('21:23');
   const [calendarInfo, setCalendarInfo] = useState({
     year: '2026',
-    monthNum: '11',
-    monthFull: 'NOVEMBER',
-    dayNum: 24
+    monthNum: '12',
+    monthFull: 'DECEMBER',
+    dayNum: 5
   });
-
-  const webviewRef = useRef(null);
 
   useEffect(() => {
     const updateDateTime = () => {
       const now = new Date();
-      setCurrentTime(
-        `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-      );
+      setCurrentTime(`${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
       setCalendarInfo({
         year: String(now.getFullYear()),
         monthNum: String(now.getMonth() + 1).padStart(2, '0'),
@@ -52,7 +79,6 @@ export default function App() {
         dayNum: now.getDate()
       });
     };
-
     updateDateTime();
     const timer = setInterval(updateDateTime, 5000);
     return () => clearInterval(timer);
@@ -61,46 +87,69 @@ export default function App() {
   useEffect(() => {
     if (!window.electronAPI) return;
 
-    window.electronAPI.getLiveMedia?.().then((initial) => {
-      if (initial && initial.title) {
-        setMedia((prev) => ({ ...prev, ...initial }));
+    const applyIncomingMedia = (data) => {
+      if (!data || !data.title) return;
+      const src = classifySource(data);
+      const normalized = {
+        title: data.title,
+        artist: data.artist || '',
+        album: data.album || '',
+        status: data.status || (data.isPlaying ? 'Playing' : 'Paused'),
+        isPlaying: typeof data.isPlaying === 'boolean' ? data.isPlaying : data.status === 'Playing',
+        position: typeof data.position === 'number' ? data.position : 0,
+        duration: data.duration || 0,
+        appId: data.appId || '',
+        source: src,
+        albumCover: data.albumCover || ''
+      };
+
+      setMedia(normalized);
+
+      if (src === 'spotify') {
+        setSpotifyMedia(normalized);
+        if (normalized.isPlaying) {
+          setYtMusicMedia((prev) => ({ ...prev, status: 'Paused', isPlaying: false }));
+        }
+      } else if (src === 'ytmusic') {
+        setYtMusicMedia(normalized);
+        if (normalized.isPlaying) {
+          setSpotifyMedia((prev) => ({ ...prev, status: 'Paused', isPlaying: false }));
+        }
       }
+    };
+
+    window.electronAPI.getLiveMedia?.().then(applyIncomingMedia);
+    window.electronAPI.getYTMQueue?.().then((q) => {
+      if (q && Array.isArray(q.items)) setYtmQueue(q);
     });
 
     const unsubs = [
       window.electronAPI.onOpenSpotifyDeck?.(() => {
         setOpenedApps((prev) => (prev.includes('Spotify') ? prev : [...prev, 'Spotify']));
-        setIsSpotifyDeckOpen(true);
+        setActiveDeck('spotify');
       }),
-      window.electronAPI.onLiveMediaData?.((data) => {
-        if (data && data.title) {
-          setMedia((prev) => ({
-            ...prev,
-            title: data.title,
-            artist: data.artist || 'Spotify',
-            album: data.album || prev.album,
-            status: data.status || prev.status,
-            position: typeof data.position === 'number' ? data.position : prev.position,
-            duration: data.duration || prev.duration,
-            albumCover: data.albumCover || prev.albumCover
-          }));
-        } else if (data && data.status) {
-          setMedia((prev) => ({ ...prev, status: data.status }));
-        }
+      window.electronAPI.onLiveMediaData?.(applyIncomingMedia),
+      window.electronAPI.onYTMQueueData?.((q) => {
+        if (q && Array.isArray(q.items)) setYtmQueue(q);
       }),
       window.electronAPI.onTelemetryData?.((data) => {
-        if (data && typeof data === 'object') {
-          setTelemetry((prev) => ({ ...prev, ...data }));
-        }
-      }),
-      window.electronAPI.onSimulatedKnobStep?.((dir) => {
-        if (dir === 'up') setVolume((v) => Math.min(100, v + 2));
-        else if (dir === 'down') setVolume((v) => Math.max(0, v - 2));
+        if (data && typeof data === 'object') setTelemetry((prev) => ({ ...prev, ...data }));
       })
     ];
 
     return () => unsubs.forEach((fn) => typeof fn === 'function' && fn());
   }, []);
+
+  const openSmartDeck = () => {
+    const src = classifySource(media);
+    if (src === 'ytmusic') {
+      setOpenedApps((prev) => (prev.includes('YT Music') ? prev : [...prev, 'YT Music']));
+      setActiveDeck('ytmusic');
+    } else {
+      setOpenedApps((prev) => (prev.includes('Spotify') ? prev : [...prev, 'Spotify']));
+      setActiveDeck('spotify');
+    }
+  };
 
   const handleVolumeChange = (newVol) => {
     const clamped = Math.min(100, Math.max(0, newVol));
@@ -110,52 +159,51 @@ export default function App() {
 
   const handleMediaControl = (action) => {
     if (action === 'play-pause') {
-      setMedia((m) => ({ ...m, status: m.status === 'Playing' ? 'Paused' : 'Playing' }));
+      const flip = (m) => {
+        const nextPlaying = m.status !== 'Playing';
+        return { ...m, status: nextPlaying ? 'Playing' : 'Paused', isPlaying: nextPlaying };
+      };
+      setMedia(flip);
+      if (activeDeck === 'spotify') setSpotifyMedia(flip);
+      if (activeDeck === 'ytmusic') setYtMusicMedia(flip);
     }
     window.electronAPI?.sendKey?.(action);
   };
 
   const handleSeek = (sec) => {
     setMedia((m) => ({ ...m, position: sec }));
+    if (activeDeck === 'spotify') setSpotifyMedia((m) => ({ ...m, position: sec }));
+    if (activeDeck === 'ytmusic') setYtMusicMedia((m) => ({ ...m, position: sec }));
     window.electronAPI?.seekMedia?.(sec);
   };
 
   const handleLaunchApp = (appConfig) => {
-    const appName = appConfig.name || '';
-    setOpenedApps((prev) => (prev.includes(appName) ? prev : [...prev, appName]));
+    const appName = appConfig?.name || '';
+    const lower = appName.toLowerCase();
 
-    if (appName.toLowerCase() === 'spotify') {
-      setIsSpotifyDeckOpen(true);
+    if (appName) {
+      setOpenedApps((prev) => (prev.includes(appName) ? prev : [...prev, appName]));
+    }
+
+    if (lower === 'spotify') {
+      setActiveDeck('spotify');
       return;
     }
 
-    if (appName === 'YT Music') {
-      setIsSpotifyDeckOpen(false);
-      setIsEmbeddedMinimized(false);
-      setEmbeddedApp({ name: 'YT Music', url: 'https://music.youtube.com' });
+    if (lower === 'yt music' || lower === 'youtube music') {
+      setActiveDeck('ytmusic');
       return;
     }
 
-    window.electronAPI?.launchAppTarget?.(appConfig);
-  };
-
-  const handleCloseEmbedded = () => {
-    if (embeddedApp) {
-      setOpenedApps((prev) => prev.filter((n) => n !== embeddedApp.name));
-    }
-    setEmbeddedApp(null);
-    setIsEmbeddedMinimized(false);
+    window.electronAPI?.launchApp?.(appConfig);
   };
 
   return (
     <div style={{ width: '100vw', height: '100vh', position: 'relative', overflow: 'hidden', userSelect: 'none' }}>
-      {/* ── View 1: Spotify Deck ── */}
-      {isSpotifyDeckOpen && (
+      {activeDeck === 'spotify' && (
         <SpotifyCarThing
-          media={media}
-          onClose={() => setIsSpotifyDeckOpen(false)}
-          onMinimize={() => setIsSpotifyDeckOpen(false)}
-          onOpenYTMusic={() => handleLaunchApp({ name: 'YT Music' })}
+          media={spotifyMedia}
+          onClose={() => setActiveDeck(null)}
           onControl={handleMediaControl}
           onSeek={handleSeek}
           volume={volume}
@@ -163,77 +211,17 @@ export default function App() {
         />
       )}
 
-      {/* ── View 2: Embedded YouTube Music ── */}
-      {embeddedApp && !isEmbeddedMinimized && !isSpotifyDeckOpen && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            zIndex: 40,
-            backgroundColor: '#000000',
-            display: 'flex',
-            flexDirection: 'column'
-          }}
-        >
-          <div
-            style={{
-              position: 'absolute',
-              top: '12px',
-              right: '20px',
-              zIndex: 50,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              backgroundColor: 'rgba(15, 23, 42, 0.88)',
-              backdropFilter: 'blur(20px)',
-              padding: '6px 14px',
-              borderRadius: '999px',
-              border: '1px solid rgba(255,255,255,0.18)',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.7)'
-            }}
-          >
-            <button
-              onClick={() => setIsEmbeddedMinimized(true)}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#38bdf8',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              ← Back to Cockpit
-            </button>
-
-            <div style={{ width: '1px', height: '14px', backgroundColor: 'rgba(255,255,255,0.2)' }} />
-
-            <button
-              onClick={handleCloseEmbedded}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#f87171',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              ✕ Close
-            </button>
-          </div>
-
-          <webview
-            ref={webviewRef}
-            src={embeddedApp.url}
-            partition="persist:aurabar_apps"
-            style={{ width: '100%', height: '100%', border: 'none' }}
-            allowpopups="true"
-          />
-        </div>
+      {activeDeck === 'ytmusic' && (
+        <YTMusicDeck
+          media={ytMusicMedia}
+          queue={ytmQueue}
+          onClose={() => setActiveDeck(null)}
+          onControl={handleMediaControl}
+          onSeek={handleSeek}
+          onPlayQueueIndex={(idx) => window.electronAPI?.playYTMQueueIndex?.(idx)}
+        />
       )}
 
-      {/* ── View 3: Main Cockpit Home ── */}
       <HomeDashboard
         currentTime={currentTime}
         calendarInfo={calendarInfo}
@@ -241,12 +229,20 @@ export default function App() {
         media={media}
         openedApps={openedApps}
         onControl={handleMediaControl}
-        onOpenSpotifyDeck={() => {
-          setOpenedApps((prev) => (prev.includes('Spotify') ? prev : [...prev, 'Spotify']));
-          setIsSpotifyDeckOpen(true);
-        }}
+        onOpenSpotifyDeck={openSmartDeck}
         onLaunchApp={handleLaunchApp}
       />
+
+      {!activeDeck && (
+        <DynamicNotch
+          media={media}
+          telemetry={telemetry}
+          onControl={handleMediaControl}
+          onSeek={handleSeek}
+          onLaunchApp={handleLaunchApp}
+          onOpenDeck={openSmartDeck}
+        />
+      )}
     </div>
   );
 }

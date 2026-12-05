@@ -40,7 +40,6 @@ function parseLrc(lrcText) {
 export default function SpotifyCarThing({
   media,
   onClose,
-  onOpenYTMusic,
   onControl,
   onSeek
 }) {
@@ -50,32 +49,52 @@ export default function SpotifyCarThing({
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [hoverBarIdx, setHoverBarIdx] = useState(null);
   const [optimisticSeek, setOptimisticSeek] = useState(null);
-  const [coverRgb, setCoverRgb] = useState({ r: 122, g: 3, b: 22 });
+  const [coverRgb, setCoverRgb] = useState({ r: 22, g: 86, b: 46 });
 
   const [recentTracks, setRecentTracks] = useState(() => {
     try {
-      const stored = localStorage.getItem('aurabar_real_history');
+      const stored = localStorage.getItem('aurabar_spotify_history');
       return stored ? JSON.parse(stored) : [];
     } catch {
       return [];
     }
   });
 
-  const [waveAmplitudes, setWaveAmplitudes] = useState(() => new Array(TOTAL_SLIM_STRIPS).fill(4));
+  const [waveAmplitudes, setWaveAmplitudes] = useState(() =>
+    new Array(TOTAL_SLIM_STRIPS).fill(4)
+  );
 
   const lyricsContainerRef = useRef(null);
   const animFrameRef = useRef(null);
   const waveStateRef = useRef({ phase: 0, bassKick: 0 });
 
-  const isPlaying = media?.status === 'Playing';
-  const durationSec = media?.duration && media.duration > 0 ? media.duration : 210;
-  const currentPosSec = optimisticSeek !== null ? optimisticSeek : (media?.position || 0);
-  const progressPercent = Math.min(100, Math.max(0, (currentPosSec / durationSec) * 100));
+  // Strict Spotify-only guard: never render Brave / YT Music playback here
+  const hasSpotifyTrack = Boolean(
+    media?.title &&
+      media.title !== 'Spotify Ready' &&
+      media?.source === 'spotify'
+  );
+  const isPlaying =
+    hasSpotifyTrack &&
+    (media?.status === 'Playing' || Boolean(media?.isPlaying));
+  const durationSec =
+    hasSpotifyTrack && media?.duration > 0 ? media.duration : 210;
+  const currentPosSec = hasSpotifyTrack
+    ? optimisticSeek !== null
+      ? optimisticSeek
+      : media?.position || 0
+    : 0;
+  const progressPercent = Math.min(
+    100,
+    Math.max(0, (currentPosSec / durationSec) * 100)
+  );
 
-  // ── Dynamic Album Cover Palette Extraction ──
+  // ── 1. Dynamic Album Cover Palette Extraction ──
   useEffect(() => {
-    const coverUrl = media?.albumCover;
-    if (!coverUrl) return;
+    if (!hasSpotifyTrack || !media?.albumCover) {
+      setCoverRgb({ r: 22, g: 86, b: 46 });
+      return;
+    }
 
     let isMounted = true;
     const img = new Image();
@@ -118,21 +137,20 @@ export default function SpotifyCarThing({
           });
         }
       } catch {
-        // Fallback tone if CORS prevents canvas read
-        if (isMounted) setCoverRgb({ r: 90, g: 15, b: 25 });
+        if (isMounted) setCoverRgb({ r: 22, g: 86, b: 46 });
       }
     };
 
     img.onerror = () => {
-      if (isMounted) setCoverRgb({ r: 90, g: 15, b: 25 });
+      if (isMounted) setCoverRgb({ r: 22, g: 86, b: 46 });
     };
 
-    img.src = coverUrl;
+    img.src = media.albumCover;
 
     return () => {
       isMounted = false;
     };
-  }, [media?.albumCover]);
+  }, [hasSpotifyTrack, media?.albumCover]);
 
   const canvasStyle = useMemo(() => {
     const { r, g, b } = coverRgb;
@@ -150,31 +168,33 @@ export default function SpotifyCarThing({
     };
   }, [coverRgb]);
 
-  // Record active track into real listening history
+  // ── 2. Record Spotify Session History ──
   useEffect(() => {
-    if (!media?.title || media.title === 'Spotify Ready' || media.title.includes('Advertisement')) return;
+    if (!hasSpotifyTrack || media.title.includes('Advertisement')) return;
 
     setRecentTracks((prev) => {
       const filtered = prev.filter(
-        (t) => t.title.toLowerCase() !== media.title.toLowerCase() || t.artist.toLowerCase() !== (media.artist || '').toLowerCase()
+        (t) =>
+          t.title.toLowerCase() !== media.title.toLowerCase() ||
+          t.artist.toLowerCase() !== (media.artist || '').toLowerCase()
       );
       const updated = [
         {
           id: `${media.title}-${Date.now()}`,
           title: media.title,
-          artist: media.artist || 'Unknown Artist',
-          cover: media.albumCover || 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=120',
-          durationSec: durationSec
+          artist: media.artist || 'Spotify',
+          cover: media.albumCover || '',
+          durationSec
         },
         ...filtered
       ].slice(0, 25);
 
       try {
-        localStorage.setItem('aurabar_real_history', JSON.stringify(updated));
+        localStorage.setItem('aurabar_spotify_history', JSON.stringify(updated));
       } catch {}
       return updated;
     });
-  }, [media?.title, media?.artist, durationSec]);
+  }, [hasSpotifyTrack, media?.title, media?.artist, durationSec]);
 
   useEffect(() => {
     if (optimisticSeek !== null) {
@@ -183,7 +203,7 @@ export default function SpotifyCarThing({
     }
   }, [optimisticSeek]);
 
-  // ── 60 FPS Real-Time Beat & Bass Responsive Wave Engine ──
+  // ── 3. 60 FPS Beat & Bass Responsive Wave Engine ──
   useEffect(() => {
     if (!isPlaying) {
       setWaveAmplitudes(BASE_WAVE_CONTOUR);
@@ -217,7 +237,8 @@ export default function SpotifyCarThing({
         const bassWeight = Math.max(0, 1 - norm * 2.5);
         const midWeight = Math.sin(norm * Math.PI);
 
-        const bassReaction = state.bassKick * bassWeight * (0.8 + 0.5 * Math.sin(state.phase + i * 0.2));
+        const bassReaction =
+          state.bassKick * bassWeight * (0.8 + 0.5 * Math.sin(state.phase + i * 0.2));
         const midHarmonic = Math.sin(state.phase * 2.2 + i * 0.45) * 8 * midWeight;
         const dynamicH = Math.max(4, Math.min(32, baseH + bassReaction + midHarmonic));
 
@@ -234,9 +255,9 @@ export default function SpotifyCarThing({
     };
   }, [isPlaying]);
 
-  // ── Synced Lyrics ──
+  // ── 4. Synced Lyrics via LRCLIB ──
   useEffect(() => {
-    if (!media?.title || media.title === 'Spotify Ready') {
+    if (!hasSpotifyTrack) {
       setLyricsLines([]);
       return;
     }
@@ -244,9 +265,14 @@ export default function SpotifyCarThing({
     let isMounted = true;
     setLyricsLoading(true);
 
-    const cleanTitle = media.title.replace(/\s*\(.*?\)\s*/g, '').replace(/\s*\[.*?\]\s*/g, '').trim();
+    const cleanTitle = media.title
+      .replace(/\s*\(.*?\)\s*/g, '')
+      .replace(/\s*\[.*?\]\s*/g, '')
+      .trim();
     const cleanArtist = (media.artist || '').split(',')[0].trim();
-    const url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(cleanArtist)}&track_name=${encodeURIComponent(cleanTitle)}`;
+    const url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(
+      cleanArtist
+    )}&track_name=${encodeURIComponent(cleanTitle)}`;
 
     fetch(url)
       .then((res) => (res.ok ? res.json() : null))
@@ -256,19 +282,17 @@ export default function SpotifyCarThing({
           setLyricsLines(parseLrc(data.syncedLyrics));
         } else if (data?.plainLyrics) {
           setLyricsLines(
-            data.plainLyrics.split('\n').filter(Boolean).map((text, i) => ({ time: i * 4.5, text }))
+            data.plainLyrics
+              .split('\n')
+              .filter(Boolean)
+              .map((text, i) => ({ time: i * 4.5, text }))
           );
         } else {
-          setLyricsLines([
-            { time: 0, text: `♪ ${media.title}` },
-            { time: 8, text: `${media.artist}` },
-            { time: 20, text: `Streaming lyrics...` }
-          ]);
+          setLyricsLines([{ time: 0, text: 'No synced lyrics found for this track.' }]);
         }
       })
       .catch(() => {
-        if (!isMounted) return;
-        setLyricsLines([{ time: 0, text: `♪ ${media.title} - ${media.artist}` }]);
+        if (isMounted) setLyricsLines([]);
       })
       .finally(() => {
         if (isMounted) setLyricsLoading(false);
@@ -277,7 +301,7 @@ export default function SpotifyCarThing({
     return () => {
       isMounted = false;
     };
-  }, [media?.title, media?.artist]);
+  }, [hasSpotifyTrack, media?.title, media?.artist]);
 
   useEffect(() => {
     if (activeDeckTab !== 'LYRICS' || !lyricsContainerRef.current) return;
@@ -288,10 +312,15 @@ export default function SpotifyCarThing({
   }, [currentPosSec, activeDeckTab]);
 
   const handleSeekTimestamp = (timeSec) => {
+    if (!hasSpotifyTrack) return;
     const sec = Math.max(0, Math.round(timeSec));
     setOptimisticSeek(sec);
     onSeek?.(sec);
   };
+
+  const filteredHistory = recentTracks.filter(
+    (t) => !hasSpotifyTrack || t.title.toLowerCase() !== media.title.toLowerCase()
+  );
 
   return (
     <div
@@ -306,6 +335,7 @@ export default function SpotifyCarThing({
         boxSizing: 'border-box',
         display: 'flex',
         userSelect: 'none',
+        WebkitAppRegion: 'no-drag',
         fontFamily: "'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif"
       }}
     >
@@ -329,6 +359,9 @@ export default function SpotifyCarThing({
           transform-origin: center center;
           transition: background-color 0.12s ease, box-shadow 0.12s ease;
         }
+        .sp-history-row:hover {
+          background-color: rgba(255, 255, 255, 0.08) !important;
+        }
       `}</style>
 
       <div
@@ -336,14 +369,14 @@ export default function SpotifyCarThing({
           width: '100%',
           height: '100%',
           borderRadius: '22px',
-          border: '1px solid rgba(255,255,255,0.08)',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.95)',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.95)',
           display: 'flex',
           overflow: 'hidden',
           position: 'relative'
         }}
       >
-        {/* ── 1. SPOTIFY FULLSCREEN ART CANVAS (DYNAMIC COVER PALETTE) ── */}
+        {/* ── 1. SPOTIFY FULLSCREEN ART CANVAS ── */}
         <div
           style={{
             flex: 1,
@@ -356,7 +389,7 @@ export default function SpotifyCarThing({
             justifyContent: 'center',
             alignItems: 'center',
             overflow: 'hidden',
-            borderRight: isDeckOpen ? '1px solid rgba(255,255,255,0.08)' : 'none'
+            borderRight: isDeckOpen ? '1px solid rgba(255, 255, 255, 0.08)' : 'none'
           }}
         >
           {/* Ambient Edge Vignette */}
@@ -364,12 +397,13 @@ export default function SpotifyCarThing({
             style={{
               position: 'absolute',
               inset: 0,
-              background: 'radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,0.7) 100%)',
+              background:
+                'radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, 0.72) 100%)',
               pointerEvents: 'none'
             }}
           />
 
-          {/* Top Actions: Exit Deck & YT Music */}
+          {/* Top Left: Exit Only */}
           <div
             style={{
               position: 'absolute',
@@ -377,16 +411,15 @@ export default function SpotifyCarThing({
               left: '20px',
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
               zIndex: 30
             }}
           >
             <button
               onClick={onClose}
               style={{
-                backgroundColor: 'rgba(0,0,0,0.5)',
+                backgroundColor: 'rgba(0, 0, 0, 0.52)',
                 backdropFilter: 'blur(16px)',
-                border: '1px solid rgba(255,255,255,0.15)',
+                border: '1px solid rgba(255, 255, 255, 0.15)',
                 borderRadius: '999px',
                 padding: '5px 14px',
                 color: '#ffffff',
@@ -400,29 +433,9 @@ export default function SpotifyCarThing({
             >
               <span>✕</span> Exit
             </button>
-
-            <button
-              onClick={onOpenYTMusic}
-              style={{
-                backgroundColor: 'rgba(239, 68, 68, 0.22)',
-                backdropFilter: 'blur(16px)',
-                border: '1px solid rgba(239, 68, 68, 0.4)',
-                borderRadius: '999px',
-                padding: '5px 14px',
-                color: '#fca5a5',
-                fontSize: '11px',
-                fontWeight: 800,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}
-            >
-              <span>▶</span> YT Music
-            </button>
           </div>
 
-          {/* Top Right: Toggle History / Deck Button */}
+          {/* Top Right: Toggle Drawer */}
           <div
             style={{
               position: 'absolute',
@@ -434,9 +447,11 @@ export default function SpotifyCarThing({
             <button
               onClick={() => setIsDeckOpen(!isDeckOpen)}
               style={{
-                backgroundColor: isDeckOpen ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.5)',
+                backgroundColor: isDeckOpen
+                  ? 'rgba(255, 255, 255, 0.14)'
+                  : 'rgba(0, 0, 0, 0.52)',
                 backdropFilter: 'blur(16px)',
-                border: '1px solid rgba(255,255,255,0.18)',
+                border: '1px solid rgba(255, 255, 255, 0.18)',
                 borderRadius: '999px',
                 padding: '5px 14px',
                 color: '#ffffff',
@@ -452,28 +467,65 @@ export default function SpotifyCarThing({
             </button>
           </div>
 
-          {/* Centered Large Album Art Piece */}
+          {/* Centered Large Album Art / Idle State */}
           <div
-            key={media?.title || 'art-stage'}
+            key={hasSpotifyTrack ? media.title : 'spotify-idle'}
             className="spotify-canvas-anim"
             style={{
               width: '240px',
               height: '240px',
               borderRadius: '16px',
               overflow: 'hidden',
-              boxShadow: `0 24px 65px rgba(0,0,0,0.92), 0 0 55px ${canvasStyle.glow}`,
+              boxShadow: `0 24px 65px rgba(0, 0, 0, 0.92), 0 0 55px ${canvasStyle.glow}`,
               flexShrink: 0,
-              backgroundColor: '#0a0a0c',
+              backgroundColor: '#101612',
               position: 'relative',
               marginTop: '-20px',
-              zIndex: 10
+              zIndex: 10,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
             }}
           >
-            <img
-              src={media?.albumCover || 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=600'}
-              alt={media?.title}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
+            {hasSpotifyTrack && media?.albumCover ? (
+              <img
+                src={media.albumCover}
+                alt={media.title}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            ) : (
+              <div style={{ textAlign: 'center', padding: '20px' }}>
+                <div
+                  style={{
+                    width: '50px',
+                    height: '50px',
+                    borderRadius: '50%',
+                    backgroundColor: '#1ed760',
+                    margin: '0 auto 12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 0 24px rgba(30, 215, 96, 0.45)'
+                  }}
+                >
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="#000000">
+                    <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.58 14.42a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.16a.75.75 0 1 1-.33-1.46c4.58-1.05 8.5-.6 11.66 1.34a.75.75 0 0 1 .25 1.03zm1.22-2.72a.94.94 0 0 1-1.29.31c-3.23-1.99-8.15-2.56-11.97-1.4a.94.94 0 1 1-.55-1.8c4.36-1.32 9.78-.68 13.5 1.6a.94.94 0 0 1 .31 1.29zm.11-2.84C14.04 8.56 7.64 8.35 3.94 9.47a1.12 1.12 0 1 1-.65-2.15c4.24-1.29 11.31-1.04 15.77 1.61a1.12 1.12 0 0 1-1.15 1.93z" />
+                  </svg>
+                </div>
+                <div style={{ fontSize: '14px', fontWeight: 800, color: '#ffffff' }}>
+                  Spotify Idle
+                </div>
+                <div
+                  style={{
+                    fontSize: '11px',
+                    color: 'rgba(255, 255, 255, 0.55)',
+                    marginTop: '4px'
+                  }}
+                >
+                  Play a track on Spotify
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Bottom-Left: Track Title & Artist */}
@@ -482,7 +534,7 @@ export default function SpotifyCarThing({
               position: 'absolute',
               bottom: '22px',
               left: '28px',
-              maxWidth: '380px',
+              maxWidth: '360px',
               zIndex: 20
             }}
           >
@@ -493,31 +545,31 @@ export default function SpotifyCarThing({
                 color: '#ffffff',
                 letterSpacing: '-0.025em',
                 lineHeight: 1.15,
-                textShadow: '0 2px 12px rgba(0,0,0,0.9)',
+                textShadow: '0 2px 12px rgba(0, 0, 0, 0.9)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis'
               }}
             >
-              {media?.title || 'Starboy'}
+              {hasSpotifyTrack ? media.title : 'Nothing Playing'}
             </div>
             <div
               style={{
                 fontSize: '14px',
                 fontWeight: 600,
-                color: 'rgba(255,255,255,0.72)',
+                color: 'rgba(255, 255, 255, 0.72)',
                 marginTop: '3px',
-                textShadow: '0 2px 8px rgba(0,0,0,0.85)',
+                textShadow: '0 2px 8px rgba(0, 0, 0, 0.85)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis'
               }}
             >
-              {media?.artist || 'The Weeknd'}
+              {hasSpotifyTrack ? media.artist : 'Spotify'}
             </div>
           </div>
 
-          {/* Bottom-Center: Prev / Play / Next & Slim Waveform */}
+          {/* Bottom-Center: Controls & 88-Strip Slim Waveform */}
           <div
             style={{
               position: 'absolute',
@@ -541,7 +593,7 @@ export default function SpotifyCarThing({
                   color: '#ffffff',
                   fontSize: '22px',
                   cursor: 'pointer',
-                  filter: 'drop-shadow(0 2px 8px rgba(0,0,0,0.7))'
+                  filter: 'drop-shadow(0 2px 8px rgba(0, 0, 0, 0.7))'
                 }}
               >
                 ⏮
@@ -561,7 +613,8 @@ export default function SpotifyCarThing({
                   justifyContent: 'center',
                   cursor: 'pointer',
                   fontSize: '20px',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.65), 0 0 18px rgba(255,255,255,0.4)'
+                  boxShadow:
+                    '0 8px 24px rgba(0, 0, 0, 0.65), 0 0 18px rgba(255, 255, 255, 0.35)'
                 }}
               >
                 {isPlaying ? '⏸' : '▶'}
@@ -575,14 +628,13 @@ export default function SpotifyCarThing({
                   color: '#ffffff',
                   fontSize: '22px',
                   cursor: 'pointer',
-                  filter: 'drop-shadow(0 2px 8px rgba(0,0,0,0.7))'
+                  filter: 'drop-shadow(0 2px 8px rgba(0, 0, 0, 0.7))'
                 }}
               >
                 ⏭
               </button>
             </div>
 
-            {/* Symmetrical Slim Audio Waveform */}
             <div style={{ width: '100%' }}>
               <div
                 style={{
@@ -592,14 +644,16 @@ export default function SpotifyCarThing({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: '1.5px',
-                  cursor: 'pointer'
+                  cursor: hasSpotifyTrack ? 'pointer' : 'default'
                 }}
               >
                 {waveAmplitudes.map((heightPx, idx) => {
                   const barProgress = (idx / (TOTAL_SLIM_STRIPS - 1)) * 100;
-                  const isPassed = barProgress <= progressPercent;
-                  const isHovered = hoverBarIdx !== null && idx <= hoverBarIdx;
-                  const isPlayhead = Math.abs(barProgress - progressPercent) < 1.8;
+                  const isPassed = hasSpotifyTrack && barProgress <= progressPercent;
+                  const isHovered =
+                    hasSpotifyTrack && hoverBarIdx !== null && idx <= hoverBarIdx;
+                  const isPlayhead =
+                    hasSpotifyTrack && Math.abs(barProgress - progressPercent) < 1.8;
 
                   return (
                     <div
@@ -608,7 +662,9 @@ export default function SpotifyCarThing({
                       onMouseEnter={() => setHoverBarIdx(idx)}
                       onMouseLeave={() => setHoverBarIdx(null)}
                       onClick={() => {
-                        const targetSec = Math.round((idx / TOTAL_SLIM_STRIPS) * durationSec);
+                        const targetSec = Math.round(
+                          (idx / TOTAL_SLIM_STRIPS) * durationSec
+                        );
                         handleSeekTimestamp(targetSec);
                       }}
                       style={{
@@ -625,7 +681,7 @@ export default function SpotifyCarThing({
                         boxShadow: isPlayhead
                           ? `0 0 10px ${canvasStyle.wavePlayhead}`
                           : isPassed
-                          ? '0 0 6px rgba(255,255,255,0.7)'
+                          ? '0 0 6px rgba(255, 255, 255, 0.7)'
                           : isHovered
                           ? '0 0 6px #38bdf8'
                           : 'none'
@@ -641,19 +697,19 @@ export default function SpotifyCarThing({
                   justifyContent: 'space-between',
                   fontSize: '11px',
                   fontWeight: 800,
-                  color: 'rgba(255,255,255,0.85)',
+                  color: 'rgba(255, 255, 255, 0.85)',
                   marginTop: '1px',
-                  textShadow: '0 1px 4px rgba(0,0,0,0.9)'
+                  textShadow: '0 1px 4px rgba(0, 0, 0, 0.9)'
                 }}
               >
                 <span>{formatTime(currentPosSec)}</span>
-                <span>{formatTime(durationSec)}</span>
+                <span>{formatTime(hasSpotifyTrack ? durationSec : 0)}</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* ── 2. COLLAPSIBLE DRAWER: REAL LISTENING HISTORY & LYRICS ── */}
+        {/* ── 2. COLLAPSIBLE DRAWER: RECENTLY PLAYED & LYRICS ── */}
         {isDeckOpen && (
           <div
             style={{
@@ -668,74 +724,54 @@ export default function SpotifyCarThing({
               flexShrink: 0
             }}
           >
-            {/* Header: Recently Played | Lyrics | Close */}
+            {/* Header Tabs */}
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 paddingBottom: '14px',
-                borderBottom: '1px solid rgba(255,255,255,0.08)'
+                borderBottom: '1px solid rgba(255, 255, 255, 0.08)'
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '22px' }}>
-                <button
-                  onClick={() => setActiveDeckTab('RECENT')}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: activeDeckTab === 'RECENT' ? '#ffffff' : '#a7a7a7',
-                    fontSize: '15px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                    position: 'relative',
-                    padding: 0
-                  }}
-                >
-                  Recently played
-                  {activeDeckTab === 'RECENT' && (
-                    <div
+                {[
+                  { id: 'RECENT', label: 'Recently played' },
+                  { id: 'LYRICS', label: 'Lyrics' }
+                ].map((tab) => {
+                  const active = activeDeckTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveDeckTab(tab.id)}
                       style={{
-                        position: 'absolute',
-                        bottom: '-6px',
-                        left: 0,
-                        right: 0,
-                        height: '3px',
-                        backgroundColor: '#1ed760',
-                        borderRadius: '999px'
+                        background: 'none',
+                        border: 'none',
+                        color: active ? '#ffffff' : '#a7a7a7',
+                        fontSize: '15px',
+                        fontWeight: active ? 800 : 700,
+                        cursor: 'pointer',
+                        position: 'relative',
+                        padding: 0
                       }}
-                    />
-                  )}
-                </button>
-
-                <button
-                  onClick={() => setActiveDeckTab('LYRICS')}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: activeDeckTab === 'LYRICS' ? '#ffffff' : '#a7a7a7',
-                    fontSize: '15px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    position: 'relative',
-                    padding: 0
-                  }}
-                >
-                  Lyrics
-                  {activeDeckTab === 'LYRICS' && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        bottom: '-6px',
-                        left: 0,
-                        right: 0,
-                        height: '3px',
-                        backgroundColor: '#1ed760',
-                        borderRadius: '999px'
-                      }}
-                    />
-                  )}
-                </button>
+                    >
+                      {tab.label}
+                      {active && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            bottom: '-6px',
+                            left: 0,
+                            right: 0,
+                            height: '3px',
+                            backgroundColor: '#1ed760',
+                            borderRadius: '999px'
+                          }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
 
               <button
@@ -753,7 +789,7 @@ export default function SpotifyCarThing({
               </button>
             </div>
 
-            {/* Real Listening History */}
+            {/* TAB 1: Recently Played */}
             {activeDeckTab === 'RECENT' && (
               <div
                 style={{
@@ -764,152 +800,209 @@ export default function SpotifyCarThing({
                   paddingTop: '16px'
                 }}
               >
-                <span style={{ fontSize: '12px', fontWeight: 800, color: '#1ed760', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '8px' }}>
-                  Now Playing
-                </span>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    padding: '8px 10px',
-                    borderRadius: '8px',
-                    backgroundColor: 'rgba(30, 215, 96, 0.12)',
-                    border: '1px solid rgba(30, 215, 96, 0.3)',
-                    marginBottom: '18px'
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '42px',
-                      height: '42px',
-                      borderRadius: '4px',
-                      overflow: 'hidden',
-                      backgroundColor: '#282828',
-                      flexShrink: 0
-                    }}
-                  >
-                    <img
-                      src={media?.albumCover || 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=100'}
-                      alt=""
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                  </div>
-
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div
-                      style={{
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        color: '#1ed760',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
-                      }}
-                    >
-                      {media?.title || 'Starboy'}
-                    </div>
-                    <div
+                {hasSpotifyTrack && (
+                  <>
+                    <span
                       style={{
                         fontSize: '12px',
-                        color: '#a7a7a7',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        marginTop: '2px'
+                        fontWeight: 800,
+                        color: '#1ed760',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.06em',
+                        marginBottom: '8px'
                       }}
                     >
-                      {media?.artist || 'The Weeknd'}
+                      Now Playing
+                    </span>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        backgroundColor: 'rgba(30, 215, 96, 0.12)',
+                        border: '1px solid rgba(30, 215, 96, 0.3)',
+                        marginBottom: '18px'
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: '42px',
+                          height: '42px',
+                          borderRadius: '4px',
+                          overflow: 'hidden',
+                          backgroundColor: '#282828',
+                          flexShrink: 0
+                        }}
+                      >
+                        {media.albumCover && (
+                          <img
+                            src={media.albumCover}
+                            alt=""
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              objectFit: 'cover'
+                            }}
+                          />
+                        )}
+                      </div>
+
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            fontSize: '14px',
+                            fontWeight: 700,
+                            color: '#1ed760',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}
+                        >
+                          {media.title}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '12px',
+                            color: '#a7a7a7',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            marginTop: '2px'
+                          }}
+                        >
+                          {media.artist}
+                        </div>
+                      </div>
+
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          color: '#1ed760',
+                          fontWeight: 700
+                        }}
+                      >
+                        ▶
+                      </span>
                     </div>
-                  </div>
+                  </>
+                )}
 
-                  <span style={{ fontSize: '11px', color: '#1ed760', fontWeight: 700 }}>
-                    ▶
-                  </span>
-                </div>
-
-                <span style={{ fontSize: '13px', fontWeight: 800, color: '#ffffff', marginBottom: '10px' }}>
+                <span
+                  style={{
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    color: '#ffffff',
+                    marginBottom: '10px'
+                  }}
+                >
                   Earlier This Session
                 </span>
 
-                {recentTracks.filter(t => t.title.toLowerCase() !== (media?.title || '').toLowerCase()).length === 0 ? (
-                  <div style={{ color: '#71717a', fontSize: '12px', textAlign: 'center', marginTop: '28px', lineHeight: 1.5 }}>
-                    Songs will collect here automatically as you listen on Spotify. Zero fake data.
+                {filteredHistory.length === 0 ? (
+                  <div
+                    style={{
+                      color: '#71717a',
+                      fontSize: '12px',
+                      textAlign: 'center',
+                      marginTop: '28px',
+                      lineHeight: 1.5
+                    }}
+                  >
+                    Songs played on Spotify will appear here automatically.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    {recentTracks
-                      .filter(t => t.title.toLowerCase() !== (media?.title || '').toLowerCase())
-                      .map((track) => (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px'
+                    }}
+                  >
+                    {filteredHistory.map((track) => (
+                      <div
+                        key={track.id}
+                        className="sp-history-row"
+                        onClick={() => onControl?.('prev')}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '12px',
+                          padding: '6px 8px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          backgroundColor: 'rgba(255, 255, 255, 0.02)'
+                        }}
+                      >
                         <div
-                          key={track.id}
-                          onClick={() => onControl?.('prev')}
                           style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '12px',
-                            padding: '6px 8px',
-                            borderRadius: '8px',
-                            cursor: 'pointer',
-                            backgroundColor: 'rgba(255,255,255,0.02)'
+                            width: '38px',
+                            height: '38px',
+                            borderRadius: '4px',
+                            overflow: 'hidden',
+                            backgroundColor: '#282828',
+                            flexShrink: 0
                           }}
                         >
-                          <div
-                            style={{
-                              width: '38px',
-                              height: '38px',
-                              borderRadius: '4px',
-                              overflow: 'hidden',
-                              backgroundColor: '#282828',
-                              flexShrink: 0
-                            }}
-                          >
+                          {track.cover && (
                             <img
                               src={track.cover}
                               alt=""
-                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              style={{
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover'
+                              }}
                             />
-                          </div>
-
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div
-                              style={{
-                                fontSize: '13.5px',
-                                fontWeight: 700,
-                                color: '#ffffff',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis'
-                              }}
-                            >
-                              {track.title}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: '12px',
-                                color: '#a7a7a7',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                marginTop: '2px'
-                              }}
-                            >
-                              {track.artist}
-                            </div>
-                          </div>
-
-                          <span style={{ fontSize: '11px', color: '#71717a', fontWeight: 600 }}>
-                            {formatTime(track.durationSec)}
-                          </span>
+                          )}
                         </div>
-                      ))}
+
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              fontSize: '13.5px',
+                              fontWeight: 700,
+                              color: '#ffffff',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }}
+                          >
+                            {track.title}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '12px',
+                              color: '#a7a7a7',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              marginTop: '2px'
+                            }}
+                          >
+                            {track.artist}
+                          </div>
+                        </div>
+
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            color: '#71717a',
+                            fontWeight: 600
+                          }}
+                        >
+                          {formatTime(track.durationSec)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
             )}
 
-            {/* Synced Lyrics with Click-to-Seek */}
+            {/* TAB 2: Synced Lyrics */}
             {activeDeckTab === 'LYRICS' && (
               <div
                 ref={lyricsContainerRef}
@@ -922,12 +1015,37 @@ export default function SpotifyCarThing({
                   gap: '16px'
                 }}
               >
-                {lyricsLoading ? (
-                  <div style={{ color: '#a7a7a7', fontSize: '13px', textAlign: 'center', marginTop: '40px' }}>
+                {!hasSpotifyTrack ? (
+                  <div
+                    style={{
+                      color: '#a7a7a7',
+                      fontSize: '13px',
+                      textAlign: 'center',
+                      marginTop: '40px'
+                    }}
+                  >
+                    Play a song on Spotify to view lyrics.
+                  </div>
+                ) : lyricsLoading ? (
+                  <div
+                    style={{
+                      color: '#a7a7a7',
+                      fontSize: '13px',
+                      textAlign: 'center',
+                      marginTop: '40px'
+                    }}
+                  >
                     Loading synced lyrics...
                   </div>
                 ) : lyricsLines.length === 0 ? (
-                  <div style={{ color: '#a7a7a7', fontSize: '13px', textAlign: 'center', marginTop: '40px' }}>
+                  <div
+                    style={{
+                      color: '#a7a7a7',
+                      fontSize: '13px',
+                      textAlign: 'center',
+                      marginTop: '40px'
+                    }}
+                  >
                     No lyrics found for this song.
                   </div>
                 ) : (
@@ -935,7 +1053,8 @@ export default function SpotifyCarThing({
                     const isActive =
                       line.time >= 0 &&
                       currentPosSec >= line.time &&
-                      (idx === lyricsLines.length - 1 || currentPosSec < lyricsLines[idx + 1].time);
+                      (idx === lyricsLines.length - 1 ||
+                        currentPosSec < lyricsLines[idx + 1].time);
 
                     return (
                       <div
@@ -944,11 +1063,17 @@ export default function SpotifyCarThing({
                         onClick={() => {
                           if (line.time >= 0) handleSeekTimestamp(line.time);
                         }}
-                        title={line.time >= 0 ? `Jump to ${formatTime(line.time)}` : undefined}
+                        title={
+                          line.time >= 0
+                            ? `Jump to ${formatTime(line.time)}`
+                            : undefined
+                        }
                         style={{
                           fontSize: isActive ? '18px' : '14px',
                           fontWeight: isActive ? 900 : 600,
-                          color: isActive ? '#ffffff' : 'rgba(255,255,255,0.3)',
+                          color: isActive
+                            ? '#ffffff'
+                            : 'rgba(255, 255, 255, 0.3)',
                           textShadow: isActive ? '0 0 16px #1ed760' : 'none',
                           cursor: line.time >= 0 ? 'pointer' : 'default',
                           transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',

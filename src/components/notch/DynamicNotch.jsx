@@ -1,0 +1,1795 @@
+import React, { useState, useRef, useEffect } from 'react';
+import NotchMusicView from './NotchMusicView';
+import {
+  MusicIcon,
+  GlobeIcon,
+  BellIcon,
+  BellOffIcon,
+  FolderIcon,
+  ClipboardIcon,
+  GridIcon,
+  SlidersIcon,
+  AppsIcon,
+  PhoneIcon,
+  HeadphoneIcon,
+  SettingsIcon,
+  PaletteIcon,
+  PlayIcon,
+  PauseIcon,
+  SunIcon,
+  SpeakerIcon,
+  SpeakerOffIcon,
+  WifiIcon,
+  BluetoothIcon,
+  MoonIcon,
+  BatteryIcon,
+  CameraIcon,
+  MicIcon,
+  MicOffIcon,
+  ChevronDownIcon
+} from './NotchIcons';
+
+function formatNetSpeed(bps) {
+  const n = Number(bps) || 0;
+  if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MB/s`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB/s`;
+  return `${Math.round(n)} B/s`;
+}
+
+function getISOWeek(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+}
+
+function weatherCodeToLabel(code) {
+  if (code === 0) return 'Clear';
+  if (code <= 3) return 'Partly Cloudy';
+  if (code === 45 || code === 48) return 'Fog';
+  if (code >= 51 && code <= 67) return 'Rain';
+  if (code >= 71 && code <= 77) return 'Snow';
+  if (code >= 80 && code <= 82) return 'Showers';
+  if (code >= 95) return 'Storm';
+  return 'Clear';
+}
+
+function Sparkline({ data, color, width = 82, height = 14 }) {
+  const safe = data.length > 1 ? data : [10, 10];
+  const points = safe
+    .map((val, i) => {
+      const x = (i / (safe.length - 1)) * width;
+      const clamped = Math.min(100, Math.max(0, val));
+      const y = height - (clamped / 100) * (height - 2) - 1;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible', flexShrink: 0 }}>
+      <polyline fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" points={points} />
+    </svg>
+  );
+}
+
+function VerticalTouchSlider({ value, onChange, icon, height = 132 }) {
+  const trackRef = useRef(null);
+  const draggingRef = useRef(false);
+
+  const calcFromY = (clientY) => {
+    if (!trackRef.current) return value;
+    const rect = trackRef.current.getBoundingClientRect();
+    const ratio = 1 - (clientY - rect.top) / rect.height;
+    return Math.round(Math.min(100, Math.max(0, ratio * 100)));
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        draggingRef.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onChange(calcFromY(e.clientY));
+      }}
+      onPointerMove={(e) => {
+        if (!draggingRef.current) return;
+        onChange(calcFromY(e.clientY));
+      }}
+      onPointerUp={() => { draggingRef.current = false; }}
+      onPointerCancel={() => { draggingRef.current = false; }}
+      style={{
+        width: '68px',
+        height: `${height}px`,
+        borderRadius: '20px',
+        backgroundColor: '#2c2c2e',
+        position: 'relative',
+        overflow: 'hidden',
+        cursor: 'pointer',
+        touchAction: 'none',
+        flexShrink: 0,
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)'
+      }}
+    >
+      {/* Off-White Rising Fill */}
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: `${Math.min(100, Math.max(0, value))}%`,
+          backgroundColor: '#efeee8',
+          transition: draggingRef.current ? 'none' : 'height 0.12s ease-out'
+        }}
+      />
+      {/* Top Percentage Label */}
+      <div
+        style={{
+          position: 'absolute',
+          top: '10px',
+          left: 0,
+          right: 0,
+          textAlign: 'center',
+          fontSize: '12px',
+          fontWeight: 700,
+          fontVariantNumeric: 'tabular-nums',
+          color: value > 82 ? '#1c1c1e' : '#e5e5ea',
+          pointerEvents: 'none'
+        }}
+      >
+        {value}%
+      </div>
+      {/* Bottom Icon */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: '11px',
+          left: 0,
+          right: 0,
+          display: 'flex',
+          justifyContent: 'center',
+          pointerEvents: 'none'
+        }}
+      >
+        {icon}
+      </div>
+    </div>
+  );
+}
+
+export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLaunchApp, onOpenDeck }) {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [activeTab, setActiveTab] = useState('music');
+  const [useAlbumTint, setUseAlbumTint] = useState(true);
+  const [autoCollapse, setAutoCollapse] = useState(true);
+  const notchRef = useRef(null);
+
+  // Dynamic Album-Art Ambient Color
+  const [ambientRgb, setAmbientRgb] = useState({ r: 108, g: 82, b: 62 });
+
+  // Live Telemetry Sparkline History
+  const [cpuHist, setCpuHist] = useState([12, 14, 18, 15, 22, 16, 14, 18, 15, 19, 14, 12]);
+  const [gpuHist, setGpuHist] = useState([18, 22, 20, 26, 24, 30, 28, 25, 22, 26, 24, 20]);
+  const [ramHist, setRamHist] = useState([56, 56, 57, 57, 58, 58, 58, 59, 58, 58, 58, 58]);
+
+  // Live Weather (Open-Meteo Delhi)
+  const [weather, setWeather] = useState({ temp: 23, high: 28, low: 17, label: 'Clear' });
+
+  // Focus Timer
+  const [focusMinutes, setFocusMinutes] = useState(25);
+  const [timerSec, setTimerSec] = useState(25 * 60);
+  const [timerRunning, setTimerRunning] = useState(false);
+
+  // Control Center State
+  const [brightness, setBrightness] = useState(90);
+  const [volume, setVolume] = useState(100);
+  const [wifiOn, setWifiOn] = useState(true);
+  const [btOn, setBtOn] = useState(true);
+  const [nightLight, setNightLight] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [sysMuted, setSysMuted] = useState(false);
+  const [powerPlan, setPowerPlan] = useState('balanced');
+
+  // Calls / Audio Test State
+  const [isMicMuted, setIsMicMuted] = useState(true);
+  const [isCameraOn, setIsCameraOn] = useState(false);
+  const [speakerLevel, setSpeakerLevel] = useState(48);
+  const [micLevel, setMicLevel] = useState(0);
+  const [isTestingMic, setIsTestingMic] = useState(false);
+  const [audioOutputs, setAudioOutputs] = useState(['Headphones', 'Speakers (Realtek)']);
+  const [audioInputs, setAudioInputs] = useState(['Virtual Mic', 'Microphone Array']);
+  const [outIdx, setOutIdx] = useState(0);
+  const [inIdx, setInIdx] = useState(0);
+  const videoRef = useRef(null);
+
+  // Web Shortcuts
+  const [customSites, setCustomSites] = useState(() => {
+    try {
+      const saved = localStorage.getItem('aurabar_notch_sites');
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  });
+  const [isAddingSite, setIsAddingSite] = useState(false);
+  const [siteInput, setSiteInput] = useState('');
+
+  // Clipboard & File Shelf & Notifications
+  const [clipHistory, setClipHistory] = useState([]);
+  const [copiedId, setCopiedId] = useState(null);
+  const [shelfFiles, setShelfFiles] = useState(() => {
+    try {
+      const saved = localStorage.getItem('aurabar_shelf_files');
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  });
+  const [notifications, setNotifications] = useState([
+    { id: 1, title: 'AuraBar Ready', desc: 'Touch notch & real-time telemetry connected.', time: 'Now' }
+  ]);
+
+  const pushNotif = (title, desc) => {
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setNotifications((prev) => [{ id: Date.now(), title, desc, time }, ...prev].slice(0, 8));
+  };
+
+  // Sync live telemetry into sparklines & control sliders
+  useEffect(() => {
+    if (!telemetry) return;
+    if (typeof telemetry.cpu === 'number') {
+      setCpuHist((prev) => [...prev.slice(-23), telemetry.cpu]);
+    }
+    if (typeof telemetry.gpu === 'number') {
+      setGpuHist((prev) => [...prev.slice(-23), telemetry.gpu]);
+    }
+    if (typeof telemetry.ramPercent === 'number') {
+      setRamHist((prev) => [...prev.slice(-23), telemetry.ramPercent]);
+    }
+    if (typeof telemetry.brightness === 'number' && telemetry.brightness >= 0) {
+      setBrightness((prev) => (Math.abs(prev - telemetry.brightness) > 2 ? telemetry.brightness : prev));
+    }
+    if (typeof telemetry.powerPlan === 'string') {
+      setPowerPlan(telemetry.powerPlan);
+    }
+  }, [telemetry]);
+
+  // Fetch real live Delhi weather every 15 minutes
+  useEffect(() => {
+    const loadWeather = () => {
+      fetch('https://api.open-meteo.com/v1/forecast?latitude=28.6139&longitude=77.2090&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.current) {
+            setWeather({
+              temp: Math.round(d.current.temperature_2m),
+              high: Math.round(d.daily?.temperature_2m_max?.[0] ?? 28),
+              low: Math.round(d.daily?.temperature_2m_min?.[0] ?? 17),
+              label: weatherCodeToLabel(d.current.weather_code)
+            });
+          }
+        })
+        .catch(() => {});
+    };
+    loadWeather();
+    const id = setInterval(loadWeather, 15 * 60 * 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Subscribe to Clipboard History
+  useEffect(() => {
+    window.electronAPI?.getClipboardHistory?.().then((list) => {
+      if (Array.isArray(list)) setClipHistory(list);
+    });
+    return window.electronAPI?.onClipboardHistory?.((list) => {
+      if (Array.isArray(list)) setClipHistory(list);
+    });
+  }, []);
+
+  // Extract Album Cover Ambient Color for Music Tab
+  useEffect(() => {
+    if (!media?.albumCover) return;
+    let alive = true;
+    const img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 12;
+        c.height = 12;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, 12, 12);
+        const data = ctx.getImageData(0, 0, 12, 12).data;
+        let r = 0, g = 0, b = 0, cnt = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const br = (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000;
+          if (br > 25 && br < 235) {
+            r += data[i];
+            g += data[i + 1];
+            b += data[i + 2];
+            cnt++;
+          }
+        }
+        if (cnt > 0 && alive) {
+          setAmbientRgb({ r: Math.round(r / cnt), g: Math.round(g / cnt), b: Math.round(b / cnt) });
+        }
+      } catch {}
+    };
+    img.src = media.albumCover;
+    return () => { alive = false; };
+  }, [media?.albumCover]);
+
+  // Enumerate Real Audio Devices when Calls tab opens
+  useEffect(() => {
+    if (!isExpanded || activeTab !== 'calls') return;
+    navigator.mediaDevices?.enumerateDevices?.().then((devs) => {
+      const outs = devs.filter((d) => d.kind === 'audiooutput' && d.label).map((d) => d.label.replace(/\s*\(.*?\)\s*/g, '').slice(0, 18));
+      const ins = devs.filter((d) => d.kind === 'audioinput' && d.label).map((d) => d.label.replace(/\s*\(.*?\)\s*/g, '').slice(0, 18));
+      if (outs.length) setAudioOutputs([...new Set(outs)]);
+      if (ins.length) setAudioInputs([...new Set(ins)]);
+    }).catch(() => {});
+  }, [isExpanded, activeTab]);
+
+  // Tap/Click Outside to Collapse (PointerDown works for both touch & mouse)
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (autoCollapse && isExpanded && notchRef.current && !notchRef.current.contains(e.target)) {
+        setIsExpanded(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutside);
+    return () => window.removeEventListener('pointerdown', handleOutside);
+  }, [isExpanded, autoCollapse]);
+
+  // Focus Timer Countdown
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = setInterval(() => {
+      setTimerSec((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          playSpeakerTestTone();
+          pushNotif('Focus Session Complete', `${focusMinutes} minute focus block finished.`);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [timerRunning, focusMinutes]);
+
+  // Live Webcam Stream for Calls Tab
+  useEffect(() => {
+    let stream = null;
+    if (isCameraOn && isExpanded && activeTab === 'calls' && videoRef.current) {
+      navigator.mediaDevices
+        ?.getUserMedia({ video: true, audio: false })
+        .then((s) => {
+          stream = s;
+          if (videoRef.current) videoRef.current.srcObject = s;
+        })
+        .catch(() => setIsCameraOn(false));
+    }
+    return () => {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    };
+  }, [isCameraOn, isExpanded, activeTab]);
+
+  // Live Microphone RMS Level Test
+  useEffect(() => {
+    if (!isTestingMic || !isExpanded || activeTab !== 'calls') {
+      setMicLevel(0);
+      return;
+    }
+    let stream = null;
+    let rafId = null;
+    let ctx = null;
+    navigator.mediaDevices?.getUserMedia({ audio: true, video: false }).then((s) => {
+      stream = s;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      ctx = new AudioCtx();
+      const src = ctx.createMediaStreamSource(s);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const sample = () => {
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / data.length);
+        setMicLevel(Math.min(100, Math.round(rms * 380)));
+        rafId = requestAnimationFrame(sample);
+      };
+      rafId = requestAnimationFrame(sample);
+    }).catch(() => setIsTestingMic(false));
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (ctx) ctx.close().catch(() => {});
+    };
+  }, [isTestingMic, isExpanded, activeTab]);
+
+  const playSpeakerTestTone = () => {
+    setSpeakerLevel(92);
+    setTimeout(() => setSpeakerLevel(64), 180);
+    setTimeout(() => setSpeakerLevel(48), 420);
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(783.99, ctx.currentTime + 0.16);
+      gain.gain.setValueAtTime(0.16, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.34);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+    } catch {}
+  };
+
+  const navTabs = [
+    { id: 'music', Icon: MusicIcon, label: 'Music' },
+    { id: 'web', Icon: GlobeIcon, label: 'Web' },
+    { id: 'notifications', Icon: BellIcon, label: 'Notifications' },
+    { id: 'shelf', Icon: FolderIcon, label: 'Shelf' },
+    { id: 'clipboard', Icon: ClipboardIcon, label: 'Clipboard' },
+    { id: 'widgets', Icon: GridIcon, label: 'Widgets & Telemetry' },
+    { id: 'controls', Icon: SlidersIcon, label: 'Control Center' },
+    { id: 'apps', Icon: AppsIcon, label: 'Apps' },
+    { id: 'phone', Icon: PhoneIcon, label: 'Quick Actions' },
+    { id: 'calls', Icon: HeadphoneIcon, label: 'Calls' }
+  ];
+
+  const isPlaying = Boolean(media?.isPlaying || media?.status === 'Playing');
+  const now = new Date();
+  const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const currentDayIdx = now.getDay();
+  const currentDateNum = now.getDate();
+  const dayShort = now.toLocaleString('en-US', { weekday: 'short' }).toUpperCase();
+  const monthShort = now.toLocaleString('en-US', { month: 'short' }).toUpperCase();
+  const weekNum = getISOWeek(now);
+  const weekStart = new Date(now);
+  weekStart.setDate(now.getDate() - currentDayIdx);
+  const weekDates = dayNames.map((_, i) => {
+    const d = new Date(weekStart);
+    d.setDate(weekStart.getDate() + i);
+    return d.getDate();
+  });
+
+  const formatTimer = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  const timerProgress = focusMinutes > 0 ? timerSec / (focusMinutes * 60) : 0;
+  const ringCircumference = 2 * Math.PI * 22;
+
+  const isMusicTintActive = isExpanded && activeTab === 'music' && useAlbumTint;
+  const { r, g, b } = ambientRgb;
+  const shellBg = isMusicTintActive
+    ? `radial-gradient(circle at 38% 35%, rgba(${Math.min(255, r + 35)}, ${Math.min(255, g + 25)}, ${Math.min(255, b + 15)}, 0.72) 0%, rgba(${Math.round(r * 0.45)}, ${Math.round(g * 0.4)}, ${Math.round(b * 0.35)}, 0.88) 55%, rgba(20, 16, 14, 0.96) 100%)`
+    : 'linear-gradient(180deg, rgba(24, 24, 26, 0.95) 0%, rgba(16, 16, 18, 0.97) 100%)';
+
+  const earFill = isMusicTintActive ? `rgba(${Math.round(r * 0.5)}, ${Math.round(g * 0.45)}, ${Math.round(b * 0.4)}, 0.92)` : 'rgba(24, 24, 26, 0.95)';
+  const accentCream = useAlbumTint
+    ? `rgb(${Math.min(255, Math.round(r * 0.45 + 165))}, ${Math.min(255, Math.round(g * 0.45 + 150))}, ${Math.min(255, Math.round(b * 0.45 + 135))})`
+    : '#e5e5ea';
+
+  const handleAddSite = (e) => {
+    e.preventDefault();
+    const raw = siteInput.trim();
+    if (!raw) return;
+    const url = raw.startsWith('http://') || raw.startsWith('https://') ? raw : `https://${raw}`;
+    const domain = raw.replace(/^https?:\/\//, '').split('/')[0];
+    const name = domain.replace(/^www\./, '').split('.')[0];
+    const next = [...customSites, { name: name.charAt(0).toUpperCase() + name.slice(1), domain, url }].slice(0, 5);
+    setCustomSites(next);
+    try { localStorage.setItem('aurabar_notch_sites', JSON.stringify(next)); } catch {}
+    setSiteInput('');
+    setIsAddingSite(false);
+  };
+
+  const handlePinFile = async () => {
+    const picked = await window.electronAPI?.selectShelfFile?.();
+    if (picked?.path) {
+      const next = [picked, ...shelfFiles.filter((f) => f.path !== picked.path)].slice(0, 6);
+      setShelfFiles(next);
+      try { localStorage.setItem('aurabar_shelf_files', JSON.stringify(next)); } catch {}
+    }
+  };
+
+  return (
+    <>
+      <style>{`
+        .aurabar-notch-shell,
+        .aurabar-notch-shell * {
+          -webkit-app-region: no-drag !important;
+          app-region: no-drag !important;
+          box-sizing: border-box;
+        }
+        .notch-tab-btn {
+          width: 32px;
+          height: 30px;
+          border: none;
+          background: transparent;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          position: relative;
+          cursor: pointer;
+          padding: 0;
+          touch-action: manipulation;
+          transition: transform 0.12s ease;
+        }
+        .notch-tab-btn:active { transform: scale(0.86); }
+        .notch-tile {
+          transition: transform 0.12s ease, background-color 0.18s ease;
+          touch-action: manipulation;
+        }
+        .notch-tile:active { transform: scale(0.95); }
+        @keyframes miniPillBar1 { 0%, 100% { height: 4px; } 50% { height: 13px; } }
+        @keyframes miniPillBar2 { 0%, 100% { height: 12px; } 50% { height: 5px; } }
+        @keyframes miniPillBar3 { 0%, 100% { height: 6px; } 50% { height: 14px; } }
+      `}</style>
+
+      <div
+        ref={notchRef}
+        className="aurabar-notch-shell"
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 99999,
+          pointerEvents: 'auto',
+          userSelect: 'none',
+          fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', sans-serif"
+        }}
+      >
+        {/* Left & Right Concave Top Ears (macOS Notch Curve) */}
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 18 18"
+          style={{ position: 'absolute', top: 0, left: '-17px', pointerEvents: 'none', zIndex: 2 }}
+        >
+          <path d="M0,0 L18,0 L18,18 C18,8 10,0 0,0 Z" fill={earFill} />
+        </svg>
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 18 18"
+          style={{ position: 'absolute', top: 0, right: '-17px', pointerEvents: 'none', zIndex: 2 }}
+        >
+          <path d="M18,0 L0,0 L0,18 C0,8 8,0 18,0 Z" fill={earFill} />
+        </svg>
+
+        {/* Main Expanding Notch Container */}
+        <div
+          onClick={() => {
+            if (!isExpanded) setIsExpanded(true);
+          }}
+          style={{
+            width: isExpanded ? '548px' : '286px',
+            height: isExpanded ? '234px' : '36px',
+            background: shellBg,
+            backdropFilter: 'blur(42px) saturate(200%)',
+            WebkitBackdropFilter: 'blur(42px) saturate(200%)',
+            borderRadius: isExpanded ? '0 0 28px 28px' : '0 0 18px 18px',
+            borderLeft: '1px solid rgba(255, 255, 255, 0.13)',
+            borderRight: '1px solid rgba(255, 255, 255, 0.13)',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.13)',
+            boxShadow: isExpanded
+              ? '0 24px 64px rgba(0, 0, 0, 0.85)'
+              : '0 8px 24px rgba(0, 0, 0, 0.72)',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            transition: 'width 0.34s cubic-bezier(0.32, 0.72, 0, 1), height 0.34s cubic-bezier(0.32, 0.72, 0, 1), border-radius 0.34s cubic-bezier(0.32, 0.72, 0, 1)',
+            cursor: isExpanded ? 'default' : 'pointer',
+            position: 'relative'
+          }}
+        >
+          {/* ── COLLAPSED NOTCH PILL (TAP TO EXPAND) ── */}
+          {!isExpanded ? (
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                padding: '0 14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                {media?.albumCover ? (
+                  <img
+                    src={media.albumCover}
+                    alt=""
+                    style={{ width: '20px', height: '20px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }}
+                  />
+                ) : (
+                  <div style={{ width: '20px', height: '20px', borderRadius: '6px', backgroundColor: 'rgba(255,255,255,0.12)', flexShrink: 0 }} />
+                )}
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {media?.title || 'AuraBar'}
+                </span>
+                {media?.artist && (
+                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '80px' }}>
+                    {media.artist}
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '2.5px', height: '14px', flexShrink: 0 }}>
+                <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: isPlaying ? '#f47292' : 'rgba(255,255,255,0.38)', height: isPlaying ? undefined : '4px', animation: isPlaying ? 'miniPillBar1 0.65s infinite' : 'none' }} />
+                <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: isPlaying ? '#f47292' : 'rgba(255,255,255,0.38)', height: isPlaying ? undefined : '8px', animation: isPlaying ? 'miniPillBar2 0.8s infinite' : 'none' }} />
+                <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: isPlaying ? '#f47292' : 'rgba(255,255,255,0.38)', height: isPlaying ? undefined : '5px', animation: isPlaying ? 'miniPillBar3 0.7s infinite' : 'none' }} />
+              </div>
+            </div>
+          ) : (
+            /* ── EXPANDED NOTCH TRAY ── */
+            <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              {/* Top Icon Navigation Strip (Exact 10 Icons + Divider + Settings + Palette) */}
+              <div
+                style={{
+                  height: '42px',
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  position: 'relative',
+                  padding: '4px 16px 0',
+                  flexShrink: 0
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+                  {navTabs.map(({ id, Icon, label }) => {
+                    const active = activeTab === id;
+                    return (
+                      <button
+                        key={id}
+                        className="notch-tab-btn"
+                        title={label}
+                        onClick={() => setActiveTab(id)}
+                      >
+                        <Icon size={16} color={active ? '#ffffff' : 'rgba(255, 255, 255, 0.44)'} />
+                        {active && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              bottom: '1px',
+                              width: '3.5px',
+                              height: '3.5px',
+                              borderRadius: '50%',
+                              backgroundColor: '#f47292'
+                            }}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  {/* Vertical Divider */}
+                  <div style={{ width: '1px', height: '14px', backgroundColor: 'rgba(255,255,255,0.18)', margin: '0 4px' }} />
+
+                  {/* Settings Gear Tab */}
+                  <button
+                    className="notch-tab-btn"
+                    title="Settings"
+                    onClick={() => setActiveTab('settings')}
+                  >
+                    <SettingsIcon size={16} color={activeTab === 'settings' ? '#ffffff' : 'rgba(255, 255, 255, 0.44)'} />
+                    {activeTab === 'settings' && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          bottom: '1px',
+                          width: '3.5px',
+                          height: '3.5px',
+                          borderRadius: '50%',
+                          backgroundColor: '#f47292'
+                        }}
+                      />
+                    )}
+                  </button>
+                </div>
+
+                {/* Far-Right Palette Button (on Music tab, toggles ambient cover tint) */}
+                {activeTab === 'music' && (
+                  <button
+                    className="notch-tile"
+                    onClick={() => setUseAlbumTint((v) => !v)}
+                    title={useAlbumTint ? 'Dynamic tint on' : 'Dynamic tint off'}
+                    style={{
+                      position: 'absolute',
+                      right: '18px',
+                      top: '7px',
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '10px',
+                      backgroundColor: useAlbumTint ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.06)',
+                      border: '1px solid rgba(255, 255, 255, 0.1)',
+                      color: '#ffffff',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    <PaletteIcon size={16} color="#ffffff" />
+                  </button>
+                )}
+              </div>
+
+              {/* ── ACTIVE TAB BODY ── */}
+              <div style={{ flex: 1, padding: '8px 20px 14px', minHeight: 0, overflow: 'hidden' }}>
+                {/* 1. MUSIC TAB */}
+                {activeTab === 'music' && (
+                  <NotchMusicView
+                    media={media}
+                    onControl={onControl}
+                    onSeek={onSeek}
+                    accentTint={accentCream}
+                    onOpenDeck={() => {
+                      setIsExpanded(false);
+                      onOpenDeck?.();
+                    }}
+                  />
+                )}
+
+                {/* 2. WEB SHORTCUTS TAB */}
+                {activeTab === 'web' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+                      {[
+                        {
+                          name: 'YT Music',
+                          domain: 'music.youtube.com',
+                          bg: 'rgba(130, 34, 42, 0.36)',
+                          iconBg: '#ff0033',
+                          icon: <PlayIcon size={12} color="#ffffff" />
+                        },
+                        {
+                          name: 'YouTube',
+                          domain: 'youtube.com',
+                          url: 'https://www.youtube.com',
+                          bg: 'rgba(120, 32, 36, 0.3)',
+                          iconBg: '#ff0000',
+                          icon: <PlayIcon size={12} color="#ffffff" />
+                        },
+                        {
+                          name: 'Spotify',
+                          domain: 'open.spotify.com',
+                          bg: 'rgba(26, 98, 54, 0.38)',
+                          iconBg: '#1ed760',
+                          icon: <MusicIcon size={13} color="#000000" />
+                        },
+                        ...customSites.map((s) => ({
+                          ...s,
+                          bg: 'rgba(255, 255, 255, 0.08)',
+                          iconBg: '#0a84ff',
+                          icon: <span style={{ fontSize: '12px', fontWeight: 900, color: '#fff' }}>{s.name[0]}</span>
+                        }))
+                      ].map((site, idx) => (
+                        <div
+                          key={`${site.name}-${idx}`}
+                          className="notch-tile"
+                          onClick={() => {
+                            setIsExpanded(false);
+                            onLaunchApp?.({ name: site.name, url: site.url });
+                          }}
+                          style={{
+                            height: '54px',
+                            borderRadius: '14px',
+                            backgroundColor: site.bg,
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            padding: '0 12px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '30px',
+                              height: '30px',
+                              borderRadius: '9px',
+                              backgroundColor: site.iconBg,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}
+                          >
+                            {site.icon}
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {site.name}
+                            </div>
+                            <div style={{ fontSize: '10.5px', color: 'rgba(255, 255, 255, 0.55)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {site.domain}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {/* + Add a site dashed slot */}
+                      {!isAddingSite ? (
+                        <button
+                          className="notch-tile"
+                          onClick={() => setIsAddingSite(true)}
+                          style={{
+                            height: '54px',
+                            borderRadius: '14px',
+                            backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                            border: '1.5px dashed rgba(255, 255, 255, 0.22)',
+                            color: 'rgba(255, 255, 255, 0.72)',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px'
+                          }}
+                        >
+                          <span style={{ fontSize: '16px', lineHeight: 1 }}>+</span> Add a site
+                        </button>
+                      ) : (
+                        <form onSubmit={handleAddSite} style={{ gridColumn: 'span 2', display: 'flex', gap: '6px', height: '54px', alignItems: 'center' }}>
+                          <input
+                            autoFocus
+                            value={siteInput}
+                            onChange={(e) => setSiteInput(e.target.value)}
+                            placeholder="github.com"
+                            style={{
+                              flex: 1,
+                              height: '40px',
+                              borderRadius: '12px',
+                              border: '1px solid rgba(255,255,255,0.2)',
+                              backgroundColor: 'rgba(255,255,255,0.08)',
+                              color: '#fff',
+                              padding: '0 12px',
+                              fontSize: '12.5px',
+                              outline: 'none'
+                            }}
+                          />
+                          <button type="submit" style={{ height: '40px', padding: '0 14px', borderRadius: '12px', border: 'none', backgroundColor: '#efeee8', color: '#000', fontWeight: 800, fontSize: '12px', cursor: 'pointer' }}>
+                            Add
+                          </button>
+                        </form>
+                      )}
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', color: 'rgba(255, 255, 255, 0.5)', paddingLeft: '2px' }}>
+                      Add a site: any page, signed in, one click away.
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. NOTIFICATIONS TAB */}
+                {activeTab === 'notifications' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#ffffff' }}>Notifications</span>
+                      <button
+                        onClick={() => setNotifications([])}
+                        style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '8px', padding: '4px 10px', color: '#d1d1d6', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        Clear all
+                      </button>
+                    </div>
+                    <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {notifications.length === 0 ? (
+                        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.4)', fontSize: '12.5px' }}>
+                          No new notifications
+                        </div>
+                      ) : (
+                        notifications.map((n) => (
+                          <div key={n.id} style={{ backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: '12px', padding: '9px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#ffffff' }}>{n.title}</div>
+                              <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.58)' }}>{n.desc}</div>
+                            </div>
+                            <span style={{ fontSize: '10.5px', color: 'rgba(255,255,255,0.4)' }}>{n.time}</span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. FILE SHELF TAB */}
+                {activeTab === 'shelf' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '10px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', flex: 1, alignContent: 'start' }}>
+                      {shelfFiles.map((file) => (
+                        <div
+                          key={file.path}
+                          className="notch-tile"
+                          onClick={() => window.electronAPI?.openFilePath?.(file.path)}
+                          style={{
+                            height: '58px',
+                            backgroundColor: 'rgba(255,255,255,0.07)',
+                            border: '1px solid rgba(255,255,255,0.09)',
+                            borderRadius: '14px',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div style={{ width: '32px', height: '32px', borderRadius: '8px', backgroundColor: 'rgba(10,132,255,0.22)', color: '#60a5fa', fontSize: '9px', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                            {file.ext}
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {file.name}
+                            </div>
+                            <div style={{ fontSize: '9.5px', color: 'rgba(255,255,255,0.45)' }}>Tap to open</div>
+                          </div>
+                        </div>
+                      ))}
+
+                      <button
+                        className="notch-tile"
+                        onClick={handlePinFile}
+                        style={{
+                          height: '58px',
+                          borderRadius: '14px',
+                          backgroundColor: 'rgba(255,255,255,0.03)',
+                          border: '1.5px dashed rgba(255,255,255,0.22)',
+                          color: 'rgba(255,255,255,0.72)',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        + Pin file
+                      </button>
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.45)' }}>
+                      Quick file tray — tap any pinned file to launch it directly.
+                    </div>
+                  </div>
+                )}
+
+                {/* 5. CLIPBOARD HISTORY TAB */}
+                {activeTab === 'clipboard' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '6px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: 'rgba(255,255,255,0.8)' }}>
+                      Clipboard History (tap to copy)
+                    </div>
+                    <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {clipHistory.length === 0 ? (
+                        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.4)', fontSize: '12px' }}>
+                          Copy text anywhere on Windows and it will appear here.
+                        </div>
+                      ) : (
+                        clipHistory.map((item) => (
+                          <div
+                            key={item.id}
+                            className="notch-tile"
+                            onClick={() => {
+                              window.electronAPI?.copyText?.(item.text);
+                              setCopiedId(item.id);
+                              setTimeout(() => setCopiedId(null), 1200);
+                            }}
+                            style={{
+                              backgroundColor: copiedId === item.id ? 'rgba(48, 209, 88, 0.2)' : 'rgba(255,255,255,0.06)',
+                              borderRadius: '11px',
+                              padding: '8px 12px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <span style={{ fontSize: '12px', color: '#f2f2f7', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
+                              {item.text}
+                            </span>
+                            <span style={{ fontSize: '10px', fontWeight: 700, color: copiedId === item.id ? '#30d158' : 'rgba(255,255,255,0.42)', flexShrink: 0 }}>
+                              {copiedId === item.id ? 'Copied' : item.time}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* 6. WIDGETS & REAL-TIME TELEMETRY TAB (Exact 2x2 Layout) */}
+                {activeTab === 'widgets' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: '8px', height: '100%' }}>
+                    {/* Top-Left: Week Calendar Card */}
+                    <div
+                      style={{
+                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                        borderRadius: '16px',
+                        padding: '8px 12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '24px', fontWeight: 800, color: '#ffffff', lineHeight: 1 }}>{currentDateNum}</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05 }}>
+                            <span style={{ fontSize: '9px', fontWeight: 700, color: '#e5e5ea' }}>{dayShort}</span>
+                            <span style={{ fontSize: '9px', fontWeight: 600, color: 'rgba(255,255,255,0.55)' }}>{monthShort}</span>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '10px', fontWeight: 600, color: 'rgba(255,255,255,0.52)' }}>Week {weekNum}</span>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', textAlign: 'center', alignItems: 'center' }}>
+                        {dayNames.map((d, idx) => {
+                          const isToday = idx === currentDayIdx;
+                          return (
+                            <div
+                              key={idx}
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                padding: '2px 0',
+                                borderRadius: '7px',
+                                backgroundColor: isToday ? 'rgba(255,255,255,0.16)' : 'transparent',
+                                position: 'relative'
+                              }}
+                            >
+                              <span style={{ fontSize: '8.5px', fontWeight: 700, color: isToday ? '#ffffff' : 'rgba(255,255,255,0.45)' }}>{d}</span>
+                              <span style={{ fontSize: '10px', fontWeight: isToday ? 800 : 600, color: isToday ? '#ffffff' : 'rgba(255,255,255,0.75)' }}>
+                                {weekDates[idx]}
+                              </span>
+                              {isToday && <span style={{ width: '3px', height: '3px', borderRadius: '50%', backgroundColor: '#f47292', marginTop: '1px' }} />}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Top-Right: Focus Timer Card */}
+                    <div
+                      style={{
+                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                        borderRadius: '16px',
+                        padding: '8px 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px'
+                      }}
+                    >
+                      {/* Circular Progress Ring */}
+                      <div style={{ position: 'relative', width: '52px', height: '52px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <svg width="52" height="52" viewBox="0 0 52 52" style={{ transform: 'rotate(-90deg)' }}>
+                          <circle cx="26" cy="26" r="22" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="3.2" />
+                          <circle
+                            cx="26"
+                            cy="26"
+                            r="22"
+                            fill="none"
+                            stroke={timerRunning ? '#f47292' : 'rgba(255,255,255,0.55)'}
+                            strokeWidth="3.2"
+                            strokeLinecap="round"
+                            strokeDasharray={ringCircumference}
+                            strokeDashoffset={ringCircumference * (1 - timerProgress)}
+                          />
+                        </svg>
+                        <span style={{ position: 'absolute', fontSize: '11.5px', fontWeight: 800, color: '#ffffff', fontVariantNumeric: 'tabular-nums' }}>
+                          {formatTimer(timerSec)}
+                        </span>
+                      </div>
+
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#ffffff' }}>Focus timer</div>
+                        <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.52)', marginBottom: '6px' }}>{focusMinutes}+5 min</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <button
+                            className="notch-tile"
+                            onClick={() => setTimerRunning((r) => !r)}
+                            style={{
+                              width: '28px',
+                              height: '28px',
+                              borderRadius: '50%',
+                              backgroundColor: '#efeee8',
+                              border: 'none',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                          >
+                            {timerRunning ? <PauseIcon size={12} color="#141416" /> : <PlayIcon size={11} color="#141416" />}
+                          </button>
+                          <button
+                            className="notch-tile"
+                            onClick={() => {
+                              const nextM = Math.max(5, focusMinutes - 5);
+                              setFocusMinutes(nextM);
+                              setTimerSec(nextM * 60);
+                              setTimerRunning(false);
+                            }}
+                            style={{ width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff', fontSize: '14px', cursor: 'pointer' }}
+                          >
+                            −
+                          </button>
+                          <button
+                            className="notch-tile"
+                            onClick={() => {
+                              const nextM = Math.min(90, focusMinutes + 5);
+                              setFocusMinutes(nextM);
+                              setTimerSec(nextM * 60);
+                              setTimerRunning(false);
+                            }}
+                            style={{ width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff', fontSize: '14px', cursor: 'pointer' }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom-Left: Live Delhi Weather Card */}
+                    <div
+                      style={{
+                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                        borderRadius: '16px',
+                        padding: '10px 14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <span style={{ fontSize: '26px', fontWeight: 800, color: '#ffffff', lineHeight: 1 }}>{weather.temp}°</span>
+                        <MoonIcon size={20} color="#e5e5ea" />
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px' }}>
+                        <span style={{ color: 'rgba(255,255,255,0.8)', fontWeight: 600 }}>{weather.label}</span>
+                        <span style={{ color: 'rgba(255,255,255,0.52)', fontWeight: 600 }}>H {weather.high}° L {weather.low}°</span>
+                      </div>
+                    </div>
+
+                    {/* Bottom-Right: Real-Time Telemetry Sparklines */}
+                    <div
+                      style={{
+                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                        borderRadius: '16px',
+                        padding: '8px 12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        fontVariantNumeric: 'tabular-nums'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                        <span style={{ width: '28px', fontWeight: 700, color: 'rgba(255,255,255,0.62)' }}>CPU</span>
+                        <Sparkline data={cpuHist} color="#f47292" />
+                        <span style={{ width: '64px', textAlign: 'right', fontWeight: 700, color: '#ffffff' }}>
+                          {telemetry?.cpu ?? 0}% <span style={{ color: 'rgba(255,255,255,0.58)' }}>{telemetry?.cpuTemp ?? 42}°</span>
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                        <span style={{ width: '28px', fontWeight: 700, color: 'rgba(255,255,255,0.62)' }}>GPU</span>
+                        <Sparkline data={gpuHist} color="#38bdf8" />
+                        <span style={{ width: '64px', textAlign: 'right', fontWeight: 700, color: '#ffffff' }}>
+                          {telemetry?.gpu ?? 0}% <span style={{ color: 'rgba(255,255,255,0.58)' }}>{telemetry?.gpuTemp ?? 41}°</span>
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                        <span style={{ width: '28px', fontWeight: 700, color: 'rgba(255,255,255,0.62)' }}>RAM</span>
+                        <Sparkline data={ramHist} color="#f59e0b" />
+                        <span style={{ width: '64px', textAlign: 'right', fontWeight: 700, color: '#ffffff' }}>
+                          {telemetry?.ramPercent ?? 0}%
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '10px', fontWeight: 700, color: 'rgba(255,255,255,0.75)' }}>
+                        <span>
+                          <span style={{ color: '#30d158' }}>↓</span> {formatNetSpeed(telemetry?.netDownBps)}
+                        </span>
+                        <span>
+                          <span style={{ color: '#f47292' }}>↑</span> {formatNetSpeed(telemetry?.netUpBps)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 7. CONTROL CENTER TAB (Exact Match to Sliders + 3x2 Tiles + Power Bar) */}
+                {activeTab === 'controls' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', gap: '10px', height: '132px' }}>
+                      <VerticalTouchSlider
+                        value={brightness}
+                        onChange={(val) => {
+                          setBrightness(val);
+                          window.electronAPI?.setBrightness?.(val);
+                        }}
+                        icon={<SunIcon size={19} color={brightness > 20 ? '#1c1c1e' : '#e5e5ea'} />}
+                      />
+
+                      <VerticalTouchSlider
+                        value={sysMuted ? 0 : volume}
+                        onChange={(val) => {
+                          setVolume(val);
+                          setSysMuted(val === 0);
+                          window.electronAPI?.setVolume?.(val);
+                        }}
+                        icon={
+                          sysMuted ? (
+                            <SpeakerOffIcon size={18} color="#e5e5ea" />
+                          ) : (
+                            <SpeakerIcon size={18} color={volume > 20 ? '#1c1c1e' : '#e5e5ea'} />
+                          )
+                        }
+                      />
+
+                      {/* 3x2 Quick Tiles Grid */}
+                      <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(2, 1fr)', gap: '8px' }}>
+                        {/* Wi-Fi */}
+                        <div
+                          className="notch-tile"
+                          onClick={() => {
+                            setWifiOn((v) => !v);
+                            window.electronAPI?.systemAction?.('wifi');
+                          }}
+                          style={{
+                            borderRadius: '16px',
+                            backgroundColor: wifiOn ? 'rgba(10, 132, 255, 0.24)' : 'rgba(255,255,255,0.07)',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: wifiOn ? '#0a84ff' : 'rgba(255,255,255,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <WifiIcon size={13} color="#ffffff" />
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#ffffff', lineHeight: 1.1 }}>Wi-Fi</div>
+                            <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.58)' }}>{wifiOn ? 'On' : 'Off'}</div>
+                          </div>
+                        </div>
+
+                        {/* Bluetooth */}
+                        <div
+                          className="notch-tile"
+                          onClick={() => {
+                            setBtOn((v) => !v);
+                            window.electronAPI?.systemAction?.('bluetooth');
+                          }}
+                          style={{
+                            borderRadius: '16px',
+                            backgroundColor: btOn ? 'rgba(10, 132, 255, 0.24)' : 'rgba(255,255,255,0.07)',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: btOn ? '#0a84ff' : 'rgba(255,255,255,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <BluetoothIcon size={13} color="#ffffff" />
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#ffffff', lineHeight: 1.1 }}>Bluetooth</div>
+                            <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.58)' }}>{btOn ? 'On' : 'Off'}</div>
+                          </div>
+                        </div>
+
+                        {/* Night Light */}
+                        <div
+                          className="notch-tile"
+                          onClick={() => {
+                            setNightLight((v) => !v);
+                            window.electronAPI?.systemAction?.('nightlight');
+                          }}
+                          style={{
+                            borderRadius: '16px',
+                            backgroundColor: nightLight ? 'rgba(255, 159, 10, 0.25)' : 'rgba(255,255,255,0.07)',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: nightLight ? '#ff9f0a' : 'rgba(255,255,255,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <MoonIcon size={13} color="#ffffff" />
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#ffffff', lineHeight: 1.1 }}>Night light</div>
+                            <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.58)' }}>{nightLight ? 'On' : 'Off'}</div>
+                          </div>
+                        </div>
+
+                        {/* Focus */}
+                        <div
+                          className="notch-tile"
+                          onClick={() => {
+                            setFocusMode((v) => !v);
+                            window.electronAPI?.systemAction?.('focus');
+                          }}
+                          style={{
+                            borderRadius: '16px',
+                            backgroundColor: focusMode ? 'rgba(191, 90, 242, 0.28)' : 'rgba(255,255,255,0.07)',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: focusMode ? '#bf5af2' : 'rgba(255,255,255,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <BellOffIcon size={13} color="#ffffff" />
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#ffffff', lineHeight: 1.1 }}>Focus</div>
+                            <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.58)' }}>{focusMode ? 'On' : 'Off'}</div>
+                          </div>
+                        </div>
+
+                        {/* Mute */}
+                        <div
+                          className="notch-tile"
+                          onClick={() => {
+                            const nextMuted = !sysMuted;
+                            setSysMuted(nextMuted);
+                            window.electronAPI?.toggleMute?.(nextMuted);
+                          }}
+                          style={{
+                            borderRadius: '16px',
+                            backgroundColor: sysMuted ? 'rgba(240, 68, 56, 0.28)' : 'rgba(255,255,255,0.07)',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: sysMuted ? '#f04438' : 'rgba(255,255,255,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            {sysMuted ? <SpeakerOffIcon size={13} color="#ffffff" /> : <SpeakerIcon size={13} color="#ffffff" />}
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#ffffff', lineHeight: 1.1 }}>Mute</div>
+                            <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.58)' }}>{sysMuted ? 'Muted' : 'Sound on'}</div>
+                          </div>
+                        </div>
+
+                        {/* Battery (Real Live Status) */}
+                        <div
+                          style={{
+                            borderRadius: '16px',
+                            backgroundColor: 'rgba(255,255,255,0.07)',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between'
+                          }}
+                        >
+                          <div style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: 'rgba(48, 209, 88, 0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <BatteryIcon size={14} color="#30d158" />
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#ffffff', lineHeight: 1.1 }}>
+                              {telemetry?.batteryPercent ?? 82}%
+                            </div>
+                            <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.58)' }}>
+                              {telemetry?.batteryCharging ? 'Charging' : 'On battery'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 3-Way Segmented Power Plan Bar */}
+                    <div
+                      style={{
+                        height: '34px',
+                        borderRadius: '14px',
+                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                        padding: '3px',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, 1fr)',
+                        gap: '4px'
+                      }}
+                    >
+                      {[
+                        { id: 'battery', label: 'Battery' },
+                        { id: 'balanced', label: 'Balanced' },
+                        { id: 'performance', label: 'Performance' }
+                      ].map((mode) => {
+                        const active = powerPlan === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            className="notch-tile"
+                            onClick={() => {
+                              setPowerPlan(mode.id);
+                              window.electronAPI?.setPowerPlan?.(mode.id);
+                              pushNotif('Power Mode', `Switched to ${mode.label}`);
+                            }}
+                            style={{
+                              border: 'none',
+                              borderRadius: '11px',
+                              backgroundColor: active ? '#efeee8' : 'transparent',
+                              color: active ? '#1c1c1e' : 'rgba(255,255,255,0.68)',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {mode.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 8. QUICK APPS TAB */}
+                {activeTab === 'apps' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                      {[
+                        { label: 'Screenshot', name: 'Screenshot' },
+                        { label: 'Snip', name: 'Snip' },
+                        { label: 'Record (OBS)', name: 'OBS Studio' }
+                      ].map((item) => (
+                        <button
+                          key={item.label}
+                          className="notch-tile"
+                          onClick={() => onLaunchApp?.({ name: item.name })}
+                          style={{
+                            height: '46px',
+                            borderRadius: '14px',
+                            backgroundColor: 'rgba(255,255,255,0.08)',
+                            border: '1px solid rgba(255,255,255,0.09)',
+                            color: '#ffffff',
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
+                      {['VS Code', 'Brave', 'Discord', 'Steam', 'Valorant'].map((appName) => (
+                        <button
+                          key={appName}
+                          className="notch-tile"
+                          onClick={() => {
+                            setIsExpanded(false);
+                            onLaunchApp?.({ name: appName });
+                          }}
+                          style={{
+                            height: '58px',
+                            borderRadius: '14px',
+                            backgroundColor: 'rgba(255,255,255,0.06)',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                            color: '#f2f2f7',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {appName}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 9. PHONE / SYSTEM REMOTE TAB */}
+                {activeTab === 'phone' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(2, 1fr)', gap: '8px', height: '100%' }}>
+                    {[
+                      { label: 'Task Manager', sub: 'Processes', act: 'taskmgr' },
+                      { label: 'Sound Settings', sub: 'Audio devices', act: 'sound' },
+                      { label: 'Display Setup', sub: 'Screens', act: 'display' },
+                      { label: 'Terminal', sub: 'Windows WT', launch: 'Terminal' },
+                      { label: 'Settings', sub: 'Windows 11', launch: 'Settings' },
+                      { label: 'Lock PC', sub: 'Secure screen', act: 'lock' }
+                    ].map((tile) => (
+                      <button
+                        key={tile.label}
+                        className="notch-tile"
+                        onClick={() => {
+                          if (tile.act) window.electronAPI?.systemAction?.(tile.act);
+                          else onLaunchApp?.({ name: tile.launch });
+                        }}
+                        style={{
+                          borderRadius: '16px',
+                          backgroundColor: 'rgba(255,255,255,0.07)',
+                          border: '1px solid rgba(255,255,255,0.08)',
+                          padding: '10px 12px',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between'
+                        }}
+                      >
+                        <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#ffffff' }}>{tile.label}</span>
+                        <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.5)' }}>{tile.sub}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* 10. CALLS / HEADPHONES TAB (Exact Match to Ready for Calls + Camera Preview) */}
+                {activeTab === 'calls' && (
+                  <div style={{ display: 'flex', gap: '18px', height: '100%', alignItems: 'center' }}>
+                    {/* Left Column: Big Red Mute Circle OR Live Camera Feed + Red Muted Pill */}
+                    <div style={{ width: '176px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', flexShrink: 0 }}>
+                      {isCameraOn ? (
+                        <>
+                          <div
+                            style={{
+                              width: '174px',
+                              height: '104px',
+                              borderRadius: '14px',
+                              overflow: 'hidden',
+                              backgroundColor: '#09090b',
+                              border: '1px solid rgba(255,255,255,0.12)'
+                            }}
+                          >
+                            <video ref={videoRef} autoPlay playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }} />
+                          </div>
+                          <button
+                            className="notch-tile"
+                            onClick={() => setIsMicMuted((m) => !m)}
+                            style={{
+                              height: '34px',
+                              padding: '0 18px',
+                              borderRadius: '999px',
+                              border: 'none',
+                              backgroundColor: isMicMuted ? '#f04438' : '#30d158',
+                              color: '#ffffff',
+                              fontSize: '13px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px'
+                            }}
+                          >
+                            {isMicMuted ? <MicOffIcon size={15} color="#ffffff" /> : <MicIcon size={15} color="#ffffff" />}
+                            <span>{isMicMuted ? 'Muted' : 'Unmuted'}</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            className="notch-tile"
+                            onClick={() => setIsMicMuted((m) => !m)}
+                            style={{
+                              width: '86px',
+                              height: '86px',
+                              borderRadius: '50%',
+                              border: 'none',
+                              backgroundColor: isMicMuted ? '#f04438' : '#30d158',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                              boxShadow: isMicMuted ? '0 8px 26px rgba(240, 68, 56, 0.4)' : '0 8px 26px rgba(48, 209, 88, 0.4)'
+                            }}
+                          >
+                            {isMicMuted ? <MicOffIcon size={34} color="#ffffff" /> : <MicIcon size={34} color="#ffffff" />}
+                          </button>
+                          <div style={{ textAlign: 'center', lineHeight: 1.3 }}>
+                            <div style={{ fontSize: '14px', fontWeight: 700, color: isMicMuted ? '#f04438' : '#30d158' }}>
+                              {isMicMuted ? 'Muted' : 'Live Mic'}
+                            </div>
+                            <div style={{ fontSize: '12px', fontWeight: 600, color: 'rgba(255,255,255,0.52)' }}>
+                              {isMicMuted ? 'Click to talk' : 'Click to mute'}
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Right Column: Ready for calls + Speaker/Mic Test Rows + Camera Button */}
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: '100%' }}>
+                      <div>
+                        <div style={{ fontSize: '17px', fontWeight: 700, color: '#ffffff', lineHeight: 1.2 }}>Ready for calls</div>
+                        <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.55)', marginTop: '2px' }}>
+                          Test your mic and speaker before you join.
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {/* Speaker Selector + Animated Blue Fill + Test Button */}
+                        <div
+                          style={{
+                            height: '38px',
+                            borderRadius: '12px',
+                            backgroundColor: 'rgba(255,255,255,0.07)',
+                            position: 'relative',
+                            overflow: 'hidden',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '0 6px 0 12px'
+                          }}
+                        >
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: `${speakerLevel}%`,
+                              backgroundColor: 'rgba(56, 152, 204, 0.34)',
+                              borderBottom: '2.5px solid #5ac8fa',
+                              transition: 'width 0.2s ease',
+                              pointerEvents: 'none'
+                            }}
+                          />
+                          <button
+                            onClick={() => setOutIdx((i) => (i + 1) % audioOutputs.length)}
+                            style={{ position: 'relative', zIndex: 2, background: 'none', border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer', padding: 0 }}
+                          >
+                            <HeadphoneIcon size={15} color="#e5e5ea" />
+                            <span>{audioOutputs[outIdx] || 'Headphones'}</span>
+                            <ChevronDownIcon size={12} color="rgba(255,255,255,0.6)" />
+                          </button>
+                          <button
+                            className="notch-tile"
+                            onClick={playSpeakerTestTone}
+                            style={{ position: 'relative', zIndex: 2, height: '26px', padding: '0 12px', borderRadius: '8px', border: 'none', backgroundColor: 'rgba(255,255,255,0.12)', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            Test
+                          </button>
+                        </div>
+
+                        {/* Mic Selector + Live RMS Meter + Test Button */}
+                        <div
+                          style={{
+                            height: '38px',
+                            borderRadius: '12px',
+                            backgroundColor: 'rgba(255,255,255,0.07)',
+                            position: 'relative',
+                            overflow: 'hidden',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '0 6px 0 12px'
+                          }}
+                        >
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: `${micLevel}%`,
+                              backgroundColor: 'rgba(48, 209, 88, 0.3)',
+                              borderBottom: micLevel > 2 ? '2.5px solid #30d158' : 'none',
+                              transition: 'width 0.08s linear',
+                              pointerEvents: 'none'
+                            }}
+                          />
+                          <button
+                            onClick={() => setInIdx((i) => (i + 1) % audioInputs.length)}
+                            style={{ position: 'relative', zIndex: 2, background: 'none', border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer', padding: 0 }}
+                          >
+                            {isMicMuted ? <MicOffIcon size={15} color="rgba(255,255,255,0.75)" /> : <MicIcon size={15} color="#30d158" />}
+                            <span>{audioInputs[inIdx] || 'Virtual Mic'}</span>
+                            <ChevronDownIcon size={12} color="rgba(255,255,255,0.6)" />
+                          </button>
+                          <button
+                            className="notch-tile"
+                            onClick={() => setIsTestingMic((t) => !t)}
+                            style={{ position: 'relative', zIndex: 2, height: '26px', padding: '0 12px', borderRadius: '8px', border: 'none', backgroundColor: isTestingMic ? '#30d158' : 'rgba(255,255,255,0.12)', color: isTestingMic ? '#000' : '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            {isTestingMic ? 'Stop' : 'Test'}
+                          </button>
+                        </div>
+
+                        {/* Check Camera / Camera On Pill */}
+                        <button
+                          className="notch-tile"
+                          onClick={() => setIsCameraOn((c) => !c)}
+                          style={{
+                            alignSelf: 'flex-start',
+                            height: '36px',
+                            padding: '0 16px',
+                            borderRadius: '999px',
+                            border: 'none',
+                            backgroundColor: isCameraOn ? '#efeee8' : 'rgba(255,255,255,0.12)',
+                            color: isCameraOn ? '#1c1c1e' : '#ffffff',
+                            fontSize: '13px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px'
+                          }}
+                        >
+                          <CameraIcon size={15} color={isCameraOn ? '#1c1c1e' : '#ffffff'} />
+                          <span>{isCameraOn ? 'Camera on' : 'Check camera'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 11. SETTINGS TAB */}
+                {activeTab === 'settings' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', height: '100%', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: '13px', padding: '10px 14px' }}>
+                        <div>
+                          <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#fff' }}>Dynamic Album Cover Tint</div>
+                          <div style={{ fontSize: '10.5px', color: 'rgba(255,255,255,0.5)' }}>Warm ambient backdrop behind Music notch</div>
+                        </div>
+                        <button
+                          className="notch-tile"
+                          onClick={() => setUseAlbumTint((v) => !v)}
+                          style={{ padding: '5px 14px', borderRadius: '999px', border: 'none', backgroundColor: useAlbumTint ? '#30d158' : 'rgba(255,255,255,0.14)', color: useAlbumTint ? '#000' : '#fff', fontWeight: 800, fontSize: '11px', cursor: 'pointer' }}
+                        >
+                          {useAlbumTint ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: '13px', padding: '10px 14px' }}>
+                        <div>
+                          <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#fff' }}>Tap Outside to Collapse</div>
+                          <div style={{ fontSize: '10.5px', color: 'rgba(255,255,255,0.5)' }}>Automatically closes notch when tapping dashboard</div>
+                        </div>
+                        <button
+                          className="notch-tile"
+                          onClick={() => setAutoCollapse((v) => !v)}
+                          style={{ padding: '5px 14px', borderRadius: '999px', border: 'none', backgroundColor: autoCollapse ? '#30d158' : 'rgba(255,255,255,0.14)', color: autoCollapse ? '#000' : '#fff', fontWeight: 800, fontSize: '11px', cursor: 'pointer' }}
+                        >
+                          {autoCollapse ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <button
+                        className="notch-tile"
+                        onClick={() => setIsExpanded(false)}
+                        style={{ padding: '7px 16px', borderRadius: '10px', border: 'none', backgroundColor: 'rgba(255,255,255,0.12)', color: '#fff', fontWeight: 700, fontSize: '11.5px', cursor: 'pointer' }}
+                      >
+                        Collapse Notch
+                      </button>
+                      <button
+                        className="notch-tile"
+                        onClick={() => window.electronAPI?.exitApp?.()}
+                        style={{ padding: '7px 16px', borderRadius: '10px', border: 'none', backgroundColor: 'rgba(240,68,56,0.25)', color: '#ff6961', fontWeight: 700, fontSize: '11.5px', cursor: 'pointer' }}
+                      >
+                        Quit AuraBar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

@@ -1,27 +1,350 @@
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { spawn, exec } = require('child_process');
+const http = require('http');
 const https = require('https');
+const { spawn, exec } = require('child_process');
 
 let mainWindow = null;
 let mediaBridgeProcess = null;
+let telemetryWorkerProcess = null;
+let ytmQueueServer = null;
 
 let currentMediaState = {
-  title: 'Spotify Ready',
-  artist: 'Play a song on Spotify',
-  album: 'Desktop Audio',
+  title: '',
+  artist: '',
+  album: '',
   status: 'Paused',
+  isPlaying: false,
   position: 0,
-  duration: 210,
-  albumCover: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=600'
+  duration: 0,
+  appId: '',
+  source: 'none',
+  albumCover: ''
 };
+
+let currentYTMQueue = { connected: false, items: [] };
+let lastQueueHash = '';
+let pendingYTMCommand = null;
+
+// Live Telemetry State
+let prevCpuTicks = null;
+let liveHardware = {
+  gpu: 0,
+  gpuTemp: 40,
+  cpuTemp: 44,
+  netDownBps: 0,
+  netUpBps: 0,
+  batteryPercent: 85,
+  batteryCharging: false,
+  brightness: 90,
+  volume: 100,
+  muted: false,
+  powerPlan: 'balanced'
+};
+
+// Live Clipboard History
+let clipboardHistory = [];
+let lastClipText = '';
+
+function runPowerShell(script) {
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return spawn(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+    { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }
+  );
+}
+
+function detectSource(appId, explicitSource) {
+  if (explicitSource === 'spotify' || explicitSource === 'ytmusic') return explicitSource;
+  const lower = (appId || '').toLowerCase();
+  if (
+    lower.includes('brave') ||
+    lower.includes('chrome') ||
+    lower.includes('msedge') ||
+    lower.includes('edge') ||
+    lower.includes('firefox') ||
+    lower.includes('opera')
+  ) {
+    return 'ytmusic';
+  }
+  if (lower.includes('spotify')) return 'spotify';
+  return 'other';
+}
+
+// ── Real-Time Delta CPU + RAM Computation (Zero Overhead) ──
+function getCpuDeltaPercent() {
+  const cpus = os.cpus();
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    idle += cpu.times.idle;
+    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.idle + cpu.times.irq;
+  }
+
+  let percent = 12;
+  if (prevCpuTicks) {
+    const idleDiff = idle - prevCpuTicks.idle;
+    const totalDiff = total - prevCpuTicks.total;
+    if (totalDiff > 0) {
+      percent = Math.round(((totalDiff - idleDiff) / totalDiff) * 100);
+    }
+  }
+  prevCpuTicks = { idle, total };
+  return {
+    cpu: Math.min(100, Math.max(1, percent)),
+    cpuGhz: cpus.length > 0 ? (cpus[0].speed / 1000).toFixed(2) : '2.60'
+  };
+}
+
+function buildTelemetryPayload() {
+  const { cpu, cpuGhz } = getCpuDeltaPercent();
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const usedMem = totalMem - freeMem;
+  const ramPercent = Math.round((usedMem / totalMem) * 100);
+
+  return {
+    cpu,
+    cpuGhz,
+    cpuTemp: liveHardware.cpuTemp || 38 + Math.round(cpu * 0.35),
+    gpu: liveHardware.gpu,
+    gpuTemp: liveHardware.gpuTemp,
+    ramUsed: (usedMem / 1073741824).toFixed(1),
+    ramTotal: (totalMem / 1073741824).toFixed(1),
+    ramPercent,
+    netDownBps: liveHardware.netDownBps,
+    netUpBps: liveHardware.netUpBps,
+    batteryPercent: liveHardware.batteryPercent,
+    batteryCharging: liveHardware.batteryCharging,
+    brightness: liveHardware.brightness,
+    volume: liveHardware.volume,
+    muted: liveHardware.muted,
+    powerPlan: liveHardware.powerPlan
+  };
+}
+
+// ── Single Resident PowerShell Hardware Telemetry Worker (GPU, Network, Battery, Brightness) ──
+function startHardwareTelemetryWorker() {
+  const psScript = `
+$prevRx = 0
+$prevTx = 0
+$prevTime = Get-Date
+$hasNv = $null -ne (Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+
+while ($true) {
+  try {
+    $now = Get-Date
+    $dt = ($now - $prevTime).TotalSeconds
+    if ($dt -le 0.1) { $dt = 2 }
+
+    $stats = Get-NetAdapterStatistics -ErrorAction SilentlyContinue
+    $rx = 0
+    $tx = 0
+    foreach ($s in $stats) {
+      $rx += [double]$s.ReceivedBytes
+      $tx += [double]$s.SentBytes
+    }
+    $down = 0
+    $up = 0
+    if ($prevRx -gt 0 -and $rx -ge $prevRx) { $down = [math]::Round(($rx - $prevRx) / $dt) }
+    if ($prevTx -gt 0 -and $tx -ge $prevTx) { $up = [math]::Round(($tx - $prevTx) / $dt) }
+    $prevRx = $rx
+    $prevTx = $tx
+    $prevTime = $now
+
+    $gpu = 0
+    $gpuTemp = 42
+    if ($hasNv) {
+      $nvOut = (& nvidia-smi --query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits 2>$null | Select-Object -First 1)
+      if ($nvOut) {
+        $parts = $nvOut.Split(',')
+        if ($parts.Length -ge 2) {
+          $gpu = [int]($parts[0].Trim())
+          $gpuTemp = [int]($parts[1].Trim())
+        }
+      }
+    }
+
+    $batPct = 100
+    $batChg = $true
+    $bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($bat) {
+      $batPct = [int]$bat.EstimatedChargeRemaining
+      $batChg = ($bat.BatteryStatus -eq 2 -or $bat.BatteryStatus -eq 6 -or $bat.BatteryStatus -eq 7 -or $bat.BatteryStatus -eq 8)
+    }
+
+    $bright = -1
+    $brObj = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($brObj) { $bright = [int]$brObj.CurrentBrightness }
+
+    $cpuTemp = 0
+    $th = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($th -and $th.CurrentTemperature -gt 2732) {
+      $cpuTemp = [math]::Round(($th.CurrentTemperature / 10.0) - 273.15)
+    }
+
+    $payload = @{
+      gpu = $gpu
+      gpuTemp = $gpuTemp
+      cpuTemp = $cpuTemp
+      netDownBps = $down
+      netUpBps = $up
+      batteryPercent = $batPct
+      batteryCharging = $batChg
+      brightness = $bright
+    } | ConvertTo-Json -Compress
+    Write-Output $payload
+  } catch {}
+  Start-Sleep -Seconds 2
+}
+`;
+
+  try {
+    telemetryWorkerProcess = runPowerShell(psScript);
+    let buf = '';
+    telemetryWorkerProcess.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{')) continue;
+        try {
+          const data = JSON.parse(trimmed);
+          liveHardware.gpu = typeof data.gpu === 'number' ? data.gpu : liveHardware.gpu;
+          liveHardware.gpuTemp = typeof data.gpuTemp === 'number' && data.gpuTemp > 0 ? data.gpuTemp : liveHardware.gpuTemp;
+          if (typeof data.cpuTemp === 'number' && data.cpuTemp > 20 && data.cpuTemp < 115) {
+            liveHardware.cpuTemp = data.cpuTemp;
+          }
+          liveHardware.netDownBps = Math.max(0, Number(data.netDownBps) || 0);
+          liveHardware.netUpBps = Math.max(0, Number(data.netUpBps) || 0);
+          liveHardware.batteryPercent = typeof data.batteryPercent === 'number' ? data.batteryPercent : liveHardware.batteryPercent;
+          liveHardware.batteryCharging = Boolean(data.batteryCharging);
+          if (typeof data.brightness === 'number' && data.brightness >= 0) {
+            liveHardware.brightness = data.brightness;
+          }
+        } catch {}
+      }
+    });
+    telemetryWorkerProcess.on('exit', () => {
+      telemetryWorkerProcess = null;
+    });
+  } catch {}
+}
+
+// ── Native Windows CoreAudio Volume & Mute Control (Zero External Exes) ──
+function setWindowsAudio({ volumePercent = null, mute = null }) {
+  const actions = [];
+  if (typeof volumePercent === 'number') {
+    const scalar = Math.min(1, Math.max(0, volumePercent / 100)).toFixed(3);
+    actions.push(`[AuraAudio]::SetVol(${scalar}f)`);
+  }
+  if (typeof mute === 'boolean') {
+    actions.push(`[AuraAudio]::SetMute($${mute ? 'true' : 'false'})`);
+  }
+  if (actions.length === 0) return;
+
+  const ps = `
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume {
+  int f(); int g(); int h(); int i();
+  int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
+  int j();
+  int GetMasterVolumeLevelScalar(out float pfLevel);
+  int k(); int l(); int m(); int n();
+  int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, Guid pguidEventContext);
+  int GetMute(out bool pbMute);
+}
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+  int Activate(ref Guid id, int clsCtx, int activationParams, out IAudioEndpointVolume aev);
+}
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  int f();
+  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+}
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject {}
+public class AuraAudio {
+  static IAudioEndpointVolume GetVol() {
+    var enumerator = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+    IMMDevice dev;
+    enumerator.GetDefaultAudioEndpoint(0, 1, out dev);
+    Guid iid = typeof(IAudioEndpointVolume).GUID;
+    IAudioEndpointVolume aev;
+    dev.Activate(ref iid, 23, 0, out aev);
+    return aev;
+  }
+  public static void SetVol(float v) { GetVol().SetMasterVolumeLevelScalar(v, Guid.Empty); }
+  public static void SetMute(bool m) { GetVol().SetMute(m, Guid.Empty); }
+}
+"@
+${actions.join('\n')}
+`;
+  runPowerShell(ps);
+}
+
+// ── YouTube Music Queue Bridge Server (127.0.0.1:43821) ──
+function startYTMQueueServer() {
+  ytmQueueServer = http.createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/ytm-queue') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+        if (body.length > 2_000_000) req.destroy();
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(body || '{}');
+          const items = Array.isArray(parsed.items) ? parsed.items : [];
+          const nextState = { connected: true, items };
+          const hash = JSON.stringify(items);
+
+          if (hash !== lastQueueHash || !currentYTMQueue.connected) {
+            lastQueueHash = hash;
+            currentYTMQueue = nextState;
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('ytm-queue-data', currentYTMQueue);
+            }
+          }
+        } catch {}
+
+        const cmd = pendingYTMCommand;
+        pendingYTMCommand = null;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, command: cmd }));
+      });
+      return;
+    }
+
+    res.writeHead(404);
+    res.end();
+  });
+
+  ytmQueueServer.on('error', () => {});
+  ytmQueueServer.listen(43821, '127.0.0.1');
+}
 
 function fetchITunesCover(title, artist) {
   return new Promise((resolve) => {
-    if (!title || title === 'Spotify Ready') return resolve(null);
-    const query = encodeURIComponent(`${title} ${artist}`);
+    if (!title) return resolve(null);
+    const query = encodeURIComponent(`${title} ${artist || ''}`);
     const url = `https://itunes.apple.com/search?term=${query}&media=music&entity=song&limit=1`;
 
     https.get(url, (res) => {
@@ -31,8 +354,7 @@ function fetchITunesCover(title, artist) {
         try {
           const parsed = JSON.parse(rawData);
           if (parsed.results && parsed.results.length > 0) {
-            const highRes = parsed.results[0].artworkUrl100.replace('100x100bb', '600x600bb');
-            return resolve(highRes);
+            return resolve(parsed.results[0].artworkUrl100.replace('100x100bb', '600x600bb'));
           }
         } catch {}
         resolve(null);
@@ -48,38 +370,18 @@ function findBridgeExecutable() {
     path.join(__dirname, 'native', 'aurabar-media-bridge', 'bin', 'Debug', 'net8.0-windows10.0.19041.0', 'win-x64', 'AuraBarMediaBridge.exe'),
     path.join(__dirname, 'native', 'aurabar-media-bridge', 'bin', 'Debug', 'net8.0-windows10.0.19041.0', 'AuraBarMediaBridge.exe')
   ];
-
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
-  }
-  return null;
+  return candidates.find((c) => fs.existsSync(c)) || null;
 }
 
 function startNativeMediaBridge() {
   const exePath = findBridgeExecutable();
-  let spawnCmd;
-  let spawnArgs;
-
-  if (exePath) {
-    spawnCmd = exePath;
-    spawnArgs = [];
-  } else {
-    spawnCmd = 'dotnet';
-    spawnArgs = ['run', '--project', path.join(__dirname, 'native', 'aurabar-media-bridge')];
-  }
+  const spawnCmd = exePath || 'dotnet';
+  const spawnArgs = exePath ? [] : ['run', '--project', path.join(__dirname, 'native', 'aurabar-media-bridge')];
 
   try {
-    mediaBridgeProcess = spawn(spawnCmd, spawnArgs, {
-      stdio: ['pipe', 'pipe', 'inherit'],
-      windowsHide: true
-    });
-
-    mediaBridgeProcess.on('error', (err) => {
-      console.warn('Bridge error:', err.message);
-      mediaBridgeProcess = null;
-    });
-  } catch (err) {
-    console.warn('Spawn exception:', err.message);
+    mediaBridgeProcess = spawn(spawnCmd, spawnArgs, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+    mediaBridgeProcess.on('error', () => { mediaBridgeProcess = null; });
+  } catch {
     return;
   }
 
@@ -96,21 +398,25 @@ function startNativeMediaBridge() {
 
         try {
           const payload = JSON.parse(trimmed);
+          const resolvedSource = detectSource(payload.appId, payload.source);
           const hasTrack = Boolean(payload.title);
 
-          let finalCover = payload.thumbnailBase64;
+          let finalCover = payload.thumbnailBase64 || '';
           if (!finalCover && hasTrack) {
-            finalCover = (await fetchITunesCover(payload.title, payload.artist)) || currentMediaState.albumCover;
+            finalCover = (await fetchITunesCover(payload.title, payload.artist)) || '';
           }
 
           currentMediaState = {
-            title: payload.title || (currentMediaState.title !== 'Spotify Ready' ? currentMediaState.title : 'Spotify Ready'),
-            artist: payload.artist || (currentMediaState.artist !== 'Play a song on Spotify' ? currentMediaState.artist : 'Play a song on Spotify'),
-            album: payload.album || currentMediaState.album,
+            title: payload.title || '',
+            artist: payload.artist || '',
+            album: payload.album || '',
             status: payload.isPlaying ? 'Playing' : 'Paused',
-            position: typeof payload.position === 'number' ? payload.position : currentMediaState.position,
-            duration: typeof payload.duration === 'number' && payload.duration > 0 ? payload.duration : currentMediaState.duration,
-            albumCover: finalCover || currentMediaState.albumCover
+            isPlaying: Boolean(payload.isPlaying),
+            position: typeof payload.position === 'number' ? payload.position : 0,
+            duration: typeof payload.duration === 'number' && payload.duration > 0 ? payload.duration : 0,
+            appId: payload.appId || '',
+            source: resolvedSource,
+            albumCover: finalCover
           };
 
           if (mainWindow && !mainWindow.isDestroyed()) {
@@ -121,56 +427,19 @@ function startNativeMediaBridge() {
     });
   }
 
-  mediaBridgeProcess.on('exit', () => {
-    mediaBridgeProcess = null;
-  });
+  mediaBridgeProcess.on('exit', () => { mediaBridgeProcess = null; });
 }
 
 function sendBridgeCommand(cmd) {
   if (mediaBridgeProcess && mediaBridgeProcess.stdin && mediaBridgeProcess.stdin.writable) {
     mediaBridgeProcess.stdin.write(`${cmd}\n`);
   } else {
-    const vkMap = {
-      toggle: '0xB3',
-      next: '0xB0',
-      prev: '0xB1'
-    };
+    const vkMap = { toggle: '0xB3', next: '0xB0', prev: '0xB1' };
     const vk = vkMap[cmd];
     if (vk) {
-      exec(`powershell -WindowStyle Hidden -Command "$s='[DllImport(\\\"user32.dll\\\")] public static extern void keybd_event(byte b, byte s, uint f, int e);'; $t=Add-Type -MemberDefinition $s -Name MK -PassThru; $t::keybd_event(${vk},0,1,0); $t::keybd_event(${vk},0,3,0);"`);
+      runPowerShell(`$s='[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, int e);'; $t=Add-Type -MemberDefinition $s -Name MK -PassThru; $t::keybd_event(${vk},0,1,0); $t::keybd_event(${vk},0,3,0);`);
     }
   }
-}
-
-function getSystemTelemetry() {
-  const totalMem = os.totalmem();
-  const freeMem = os.freemem();
-  const usedMem = totalMem - freeMem;
-  const ramPercent = Math.round((usedMem / totalMem) * 100);
-
-  const cpus = os.cpus();
-  let user = 0, nice = 0, sys = 0, idle = 0, irq = 0;
-
-  for (const cpu of cpus) {
-    user += cpu.times.user;
-    nice += cpu.times.nice;
-    sys += cpu.times.sys;
-    idle += cpu.times.idle;
-    irq += cpu.times.irq;
-  }
-
-  const total = user + nice + sys + idle + irq;
-  const cpuLoad = total > 0 ? Math.round(((total - idle) / total) * 100) : 15;
-  const baseSpeedGhz = cpus.length > 0 ? (cpus[0].speed / 1000).toFixed(2) : '2.60';
-
-  return {
-    cpu: Math.min(100, Math.max(1, cpuLoad)),
-    cpuGhz: baseSpeedGhz,
-    cpuTemp: 28 + Math.round(cpuLoad * 0.25),
-    ramUsed: (usedMem / 1073741824).toFixed(1),
-    ramTotal: (totalMem / 1073741824).toFixed(1),
-    ramPercent
-  };
 }
 
 function createWindow() {
@@ -188,14 +457,9 @@ function createWindow() {
     }
   });
 
-  const devUrl = 'http://localhost:5173';
   const prodIndex = path.join(__dirname, 'dist', 'index.html');
-
-  if (fs.existsSync(prodIndex)) {
-    mainWindow.loadFile(prodIndex);
-  } else {
-    mainWindow.loadURL(devUrl);
-  }
+  if (fs.existsSync(prodIndex)) mainWindow.loadFile(prodIndex);
+  else mainWindow.loadURL('http://localhost:5173');
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -204,10 +468,22 @@ function createWindow() {
 
   mainWindow.webContents.on('did-finish-load', () => {
     mainWindow.webContents.send('live-media-data', currentMediaState);
+    mainWindow.webContents.send('ytm-queue-data', currentYTMQueue);
+    mainWindow.webContents.send('telemetry-data', buildTelemetryPayload());
+    mainWindow.webContents.send('clipboard-history', clipboardHistory);
   });
 }
 
+// ── IPC Handlers ──
 ipcMain.handle('get-live-media', () => currentMediaState);
+ipcMain.handle('get-ytm-queue', () => currentYTMQueue);
+ipcMain.handle('get-clipboard-history', () => clipboardHistory);
+
+ipcMain.on('ytm-play-queue-index', (_, index) => {
+  if (typeof index === 'number' && index >= 0) {
+    pendingYTMCommand = { action: 'play-index', index };
+  }
+});
 
 ipcMain.on('send-key', (_, action) => {
   if (action === 'play-pause' || action === 'toggle' || action === 'play' || action === 'pause') {
@@ -223,37 +499,174 @@ ipcMain.on('seek-media', (_, seconds) => {
   sendBridgeCommand(`seek:${seconds}`);
 });
 
+let brightnessTimer = null;
+ipcMain.on('set-brightness', (_, percent) => {
+  const val = Math.min(100, Math.max(5, Math.round(Number(percent) || 50)));
+  liveHardware.brightness = val;
+  if (brightnessTimer) clearTimeout(brightnessTimer);
+  brightnessTimer = setTimeout(() => {
+    runPowerShell(`(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1, ${val})`);
+  }, 60);
+});
+
+let volumeTimer = null;
+ipcMain.on('set-volume', (_, percent) => {
+  const val = Math.min(100, Math.max(0, Math.round(Number(percent) || 0)));
+  liveHardware.volume = val;
+  if (val > 0) liveHardware.muted = false;
+  if (volumeTimer) clearTimeout(volumeTimer);
+  volumeTimer = setTimeout(() => {
+    setWindowsAudio({ volumePercent: val, mute: val === 0 ? true : false });
+  }, 50);
+});
+
+ipcMain.on('toggle-mute', (_, muted) => {
+  liveHardware.muted = Boolean(muted);
+  setWindowsAudio({ mute: liveHardware.muted });
+});
+
 ipcMain.on('set-volume-step', (_, dir) => {
-  if (dir === 'up') exec('nircmd.exe changesysvolume 2000');
-  else if (dir === 'down') exec('nircmd.exe changesysvolume -2000');
+  const next = dir === 'up' ? Math.min(100, liveHardware.volume + 4) : Math.max(0, liveHardware.volume - 4);
+  liveHardware.volume = next;
+  setWindowsAudio({ volumePercent: next });
+});
+
+ipcMain.on('set-power-plan', (_, mode) => {
+  const guidMap = {
+    battery: 'a1841308-3541-4fab-bc81-f71556f20b4a',
+    balanced: '381b4222-f694-41f0-9685-ff5bb260df2e',
+    performance: '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+  };
+  const guid = guidMap[mode];
+  if (guid) {
+    liveHardware.powerPlan = mode;
+    exec(`powercfg /setactive ${guid}`);
+  }
+});
+
+ipcMain.on('system-action', (_, action) => {
+  switch (action) {
+    case 'wifi':
+      exec('start ms-settings:network-wifi');
+      break;
+    case 'bluetooth':
+      exec('start ms-settings:bluetooth');
+      break;
+    case 'nightlight':
+      exec('start ms-settings:nightlight');
+      break;
+    case 'focus':
+      exec('start ms-settings:quiethours');
+      break;
+    case 'sound':
+      exec('start ms-settings:sound');
+      break;
+    case 'display':
+      exec('start ms-settings:display');
+      break;
+    case 'taskmgr':
+      exec('start taskmgr');
+      break;
+    case 'lock':
+      exec('rundll32.exe user32.dll,LockWorkStation');
+      break;
+    default:
+      break;
+  }
+});
+
+ipcMain.on('copy-text', (_, text) => {
+  if (typeof text === 'string') {
+    lastClipText = text;
+    clipboard.writeText(text);
+  }
+});
+
+ipcMain.handle('select-shelf-file', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Pin File to AuraBar Shelf',
+    properties: ['openFile']
+  });
+  if (!result.canceled && result.filePaths.length > 0) {
+    const filePath = result.filePaths[0];
+    return {
+      path: filePath,
+      name: path.basename(filePath),
+      ext: path.extname(filePath).replace('.', '').toUpperCase() || 'FILE'
+    };
+  }
+  return null;
+});
+
+ipcMain.on('open-file-path', (_, filePath) => {
+  if (filePath && fs.existsSync(filePath)) {
+    shell.openPath(filePath);
+  }
 });
 
 ipcMain.on('launch-app-target', (_, appConfig) => {
-  const { name, target } = appConfig || {};
-  if (!name) return;
+  const { name, target, url } = appConfig || {};
+  const lower = (name || '').toLowerCase().trim();
 
-  if (name.toLowerCase() === 'spotify') {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('open-spotify-deck');
-    }
+  if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
+    shell.openExternal(url);
     return;
   }
 
-  if (target && target.endsWith('.exe')) {
+  if (target) {
+    if (target.startsWith('http://') || target.startsWith('https://')) {
+      shell.openExternal(target);
+      return;
+    }
+    if (fs.existsSync(target)) {
+      shell.openPath(target).then((err) => { if (err) exec(`start "" "${target}"`); });
+      return;
+    }
     exec(`start "" "${target}"`);
     return;
   }
 
-  if (name === 'Discord') exec('start discord:');
-  else if (name === 'Brave') exec('start brave');
-  else if (name === 'Valorant') {
-    exec('start "" "C:\\Riot Games\\Riot Client\\RiotClientServices.exe" --launch-product=valorant --launch-patchline=live', (err) => {
-      if (err) exec('start valorant:');
-    });
-  } else if (name === 'VS Code') exec('code .');
-  else if (name === 'Steam') shell.openPath('C:\\Program Files (x86)\\Steam\\steam.exe');
-  else if (name === 'OBS Studio') shell.openPath('C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe');
-  else if (name === 'Terminal') exec('start wt');
+  if (!lower) return;
+
+  if (lower === 'spotify') {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('open-spotify-deck');
+    return;
+  }
+
+  if (lower === 'discord') {
+    shell.openExternal('discord:').catch(() => exec('start discord:'));
+  } else if (lower === 'brave') {
+    const bravePaths = [
+      'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+      'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+      path.join(os.homedir(), 'AppData', 'Local', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')
+    ];
+    const found = bravePaths.find((p) => fs.existsSync(p));
+    if (found) shell.openPath(found);
+    else exec('start brave');
+  } else if (lower === 'valorant') {
+    const riotPath = 'C:\\Riot Games\\Riot Client\\RiotClientServices.exe';
+    if (fs.existsSync(riotPath)) exec(`start "" "${riotPath}" --launch-product=valorant --launch-patchline=live`);
+    else exec('start valorant:');
+  } else if (lower === 'vs code' || lower === 'vscode') {
+    exec('code');
+  } else if (lower === 'steam') {
+    const steamPath = 'C:\\Program Files (x86)\\Steam\\steam.exe';
+    if (fs.existsSync(steamPath)) shell.openPath(steamPath);
+    else shell.openExternal('steam:').catch(() => exec('start steam:'));
+  } else if (lower === 'obs studio' || lower === 'obs' || lower === 'record') {
+    const obsPath = 'C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe';
+    if (fs.existsSync(obsPath)) exec(`start "" /D "C:\\Program Files\\obs-studio\\bin\\64bit" "${obsPath}"`);
+    else exec('start obs64.exe');
+  } else if (lower === 'terminal') {
+    exec('start wt');
+  } else if (lower === 'screenshot' || lower === 'snip') {
+    exec('start ms-screenclip:');
+  } else if (lower === 'settings') {
+    exec('start ms-settings:');
+  } else {
+    exec(`start "" "${name}"`);
+  }
 });
 
 ipcMain.handle('select-executable-file', async () => {
@@ -262,7 +675,6 @@ ipcMain.handle('select-executable-file', async () => {
     filters: [{ name: 'Executables', extensions: ['exe', 'lnk', 'url'] }],
     properties: ['openFile']
   });
-
   if (!result.canceled && result.filePaths.length > 0) {
     const filePath = result.filePaths[0];
     return { filePath, fileName: path.basename(filePath, path.extname(filePath)) };
@@ -270,33 +682,55 @@ ipcMain.handle('select-executable-file', async () => {
   return null;
 });
 
-ipcMain.on('exit-app', () => {
-  app.quit();
-});
+ipcMain.on('exit-app', () => app.quit());
 
 app.whenReady().then(() => {
+  startYTMQueueServer();
   startNativeMediaBridge();
+  startHardwareTelemetryWorker();
   createWindow();
 
+  // Emit merged real-time telemetry every 1.5s
   setInterval(() => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('telemetry-data', getSystemTelemetry());
+      mainWindow.webContents.send('telemetry-data', buildTelemetryPayload());
     }
-  }, 2000);
+  }, 1500);
+
+  // Watch system clipboard every 1.2s
+  setInterval(() => {
+    try {
+      const text = (clipboard.readText() || '').trim();
+      if (text && text !== lastClipText) {
+        lastClipText = text;
+        clipboardHistory = [
+          { id: Date.now(), text: text.slice(0, 240), time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
+          ...clipboardHistory.filter((item) => item.text !== text.slice(0, 240))
+        ].slice(0, 12);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('clipboard-history', clipboardHistory);
+        }
+      }
+    } catch {}
+  }, 1200);
 });
 
 app.on('before-quit', () => {
+  if (ytmQueueServer) {
+    try { ytmQueueServer.close(); } catch {}
+    ytmQueueServer = null;
+  }
+  if (telemetryWorkerProcess) {
+    try { telemetryWorkerProcess.kill(); } catch {}
+    telemetryWorkerProcess = null;
+  }
   if (mediaBridgeProcess) {
     sendBridgeCommand('exit');
-    try {
-      mediaBridgeProcess.kill();
-    } catch {}
+    try { mediaBridgeProcess.kill(); } catch {}
     mediaBridgeProcess = null;
   }
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  if (process.platform !== 'darwin') app.quit();
 });
