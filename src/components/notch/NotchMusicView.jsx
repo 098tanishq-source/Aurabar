@@ -15,7 +15,7 @@ function formatTime(sec) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-export default function NotchMusicView({ media, onControl, onSeek, onOpenDeck, accentTint }) {
+export default function NotchMusicView({ media, onControl, onSeek, onOpenDeck, accentTint, batterySaver = false }) {
   const [dragPct, setDragPct] = useState(null);
   const waveRef = useRef(null);
 
@@ -236,7 +236,7 @@ export default function NotchMusicView({ media, onControl, onSeek, onOpenDeck, a
                 height: `${isHead && dragPct !== null ? Math.min(24, h + 5) : h}px`,
                 borderRadius: '999px',
                 backgroundColor: isFilled ? barFillColor : 'rgba(255, 255, 255, 0.24)',
-                animation: isPlaying && isFilled && h > 8 ? `notchWavePulse ${0.85 + (idx % 5) * 0.14}s ease-in-out infinite` : 'none',
+                animation: !batterySaver && isPlaying && isFilled && h > 8 ? `notchWavePulse ${0.85 + (idx % 5) * 0.14}s ease-in-out infinite` : 'none',
                 transition: 'background-color 0.15s ease'
               }}
             />

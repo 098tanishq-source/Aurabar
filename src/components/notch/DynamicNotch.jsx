@@ -159,12 +159,103 @@ function VerticalTouchSlider({ value, onChange, icon, height = 132 }) {
   );
 }
 
-export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLaunchApp, onOpenDeck }) {
+function IslandPet({ type = 'cat', accent = '#f47292', paused = false }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', overflow: 'hidden' }}>
+      <div style={{ animation: paused ? 'none' : 'auraPetRoam 8.5s ease-in-out infinite', willChange: 'transform' }}>
+        <div style={{ animation: paused ? 'none' : 'auraPetHop 1.05s ease-in-out infinite' }}>
+          {type === 'cat' && (
+            <svg width="26" height="20" viewBox="0 0 24 20" fill="#f8fafc">
+              <polygon points="4,8 6,2 10,6" />
+              <polygon points="20,8 18,2 14,6" />
+              <rect x="4" y="6" width="16" height="11" rx="5.5" />
+              <g style={{ transformOrigin: '12px 11.5px', animation: paused ? 'none' : 'auraPetBlink 4.2s infinite' }}>
+                <circle cx="9.5" cy="11.5" r="1.2" fill="#141416" />
+                <circle cx="14.5" cy="11.5" r="1.2" fill="#141416" />
+              </g>
+              <polygon points="11.2,13.5 12.8,13.5 12,14.6" fill={accent} />
+            </svg>
+          )}
+          {type === 'dog' && (
+            <svg width="26" height="20" viewBox="0 0 24 20" fill="#e6c39a">
+              <ellipse cx="4.5" cy="10.5" rx="2.5" ry="5" fill="#b8895a" />
+              <ellipse cx="19.5" cy="10.5" rx="2.5" ry="5" fill="#b8895a" />
+              <rect x="5" y="5" width="14" height="12" rx="6" />
+              <g style={{ transformOrigin: '12px 10.5px', animation: paused ? 'none' : 'auraPetBlink 3.8s infinite' }}>
+                <circle cx="9.5" cy="10.5" r="1.2" fill="#141416" />
+                <circle cx="14.5" cy="10.5" r="1.2" fill="#141416" />
+              </g>
+              <ellipse cx="12" cy="13.2" rx="2" ry="1.3" fill="#141416" />
+            </svg>
+          )}
+          {type === 'bunny' && (
+            <svg width="26" height="20" viewBox="0 0 24 20" fill="#f1f5f9">
+              <ellipse cx="9" cy="4.5" rx="2" ry="4.5" />
+              <ellipse cx="15" cy="4.5" rx="2" ry="4.5" />
+              <ellipse cx="9" cy="4.8" rx="0.9" ry="2.8" fill="#fbcfe8" />
+              <ellipse cx="15" cy="4.8" rx="0.9" ry="2.8" fill="#fbcfe8" />
+              <rect x="5" y="7" width="14" height="11" rx="5.5" />
+              <g style={{ transformOrigin: '12px 12px', animation: paused ? 'none' : 'auraPetBlink 4.6s infinite' }}>
+                <circle cx="9.5" cy="12" r="1.1" fill="#141416" />
+                <circle cx="14.5" cy="12" r="1.1" fill="#141416" />
+              </g>
+              <circle cx="12" cy="14" r="1" fill={accent} />
+            </svg>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function DynamicNotch({
+  media,
+  telemetry,
+  islandSettings = {},
+  accentColor = '#f47292',
+  onUpdateIsland,
+  onControl,
+  onSeek,
+  onLaunchApp,
+  onOpenDeck,
+  onOpenStudio
+}) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState('music');
-  const [useAlbumTint, setUseAlbumTint] = useState(true);
-  const [autoCollapse, setAutoCollapse] = useState(true);
+  const [localAlbumTint, setLocalAlbumTint] = useState(true);
+  const [localAutoCollapse, setLocalAutoCollapse] = useState(true);
+  const [pillClockNow, setPillClockNow] = useState(() => new Date());
   const notchRef = useRef(null);
+
+  const useAlbumTint = typeof islandSettings?.dynamicTint === 'boolean' ? islandSettings.dynamicTint : localAlbumTint;
+  const setUseAlbumTint = (updater) => {
+    const nextVal = typeof updater === 'function' ? updater(useAlbumTint) : Boolean(updater);
+    setLocalAlbumTint(nextVal);
+    onUpdateIsland?.({ dynamicTint: nextVal });
+  };
+
+  const autoCollapse = typeof islandSettings?.tapOutsideCollapse === 'boolean' ? islandSettings.tapOutsideCollapse : localAutoCollapse;
+  const setAutoCollapse = (updater) => {
+    const nextVal = typeof updater === 'function' ? updater(autoCollapse) : Boolean(updater);
+    setLocalAutoCollapse(nextVal);
+    onUpdateIsland?.({ tapOutsideCollapse: nextVal });
+  };
+
+  const motionMode = islandSettings?.motion || 'fluid';
+  const isBatterySaver = motionMode === 'saver';
+  const idleDisplay = islandSettings?.idleDisplay || 'island';
+  const islandPet = islandSettings?.pet || 'none';
+  const restingScale = (islandSettings?.restingSize ?? 100) / 100;
+  const openScale = (islandSettings?.openSize ?? 100) / 100;
+  const visiblePanels = islandSettings?.visiblePanels || {};
+  const motionDur = isBatterySaver ? '0.14s' : motionMode === 'balanced' ? '0.24s' : '0.35s';
+
+  useEffect(() => {
+    if (idleDisplay !== 'clock' && !isExpanded) return;
+    const intervalMs = isBatterySaver ? 15000 : 1000;
+    const id = setInterval(() => setPillClockNow(new Date()), intervalMs);
+    return () => clearInterval(id);
+  }, [idleDisplay, isExpanded, isBatterySaver]);
 
   // Dynamic Album-Art Ambient Color
   const [ambientRgb, setAmbientRgb] = useState({ r: 108, g: 82, b: 62 });
@@ -284,36 +375,55 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
     });
   }, []);
 
-  // Extract Album Cover Ambient Color for Music Tab
+  // Extract Vibrant Dominant Album Cover Color for Ears & Waveform Accent
   useEffect(() => {
     if (!media?.albumCover) return;
     let alive = true;
-    const img = new Image();
-    img.crossOrigin = 'Anonymous';
-    img.onload = () => {
-      try {
-        const c = document.createElement('canvas');
-        c.width = 12;
-        c.height = 12;
-        const ctx = c.getContext('2d');
-        ctx.drawImage(img, 0, 0, 12, 12);
-        const data = ctx.getImageData(0, 0, 12, 12).data;
-        let r = 0, g = 0, b = 0, cnt = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          const br = (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000;
-          if (br > 25 && br < 235) {
-            r += data[i];
-            g += data[i + 1];
-            b += data[i + 2];
-            cnt++;
+    const isDataUri = media.albumCover.startsWith('data:');
+
+    const sampleImage = (useCors) => {
+      const img = new Image();
+      if (useCors && !isDataUri) img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 24;
+          c.height = 24;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, 24, 24);
+          const data = ctx.getImageData(0, 0, 24, 24).data;
+          let rSum = 0, gSum = 0, bSum = 0, weightSum = 0;
+
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            const br = (r * 299 + g * 587 + b * 114) / 1000;
+            if (br < 22 || br > 240) continue;
+            const sat = max > 0 ? (max - min) / max : 0;
+            const w = 0.25 + sat * sat * 3.5;
+            rSum += r * w;
+            gSum += g * w;
+            bSum += b * w;
+            weightSum += w;
           }
-        }
-        if (cnt > 0 && alive) {
-          setAmbientRgb({ r: Math.round(r / cnt), g: Math.round(g / cnt), b: Math.round(b / cnt) });
-        }
-      } catch {}
+
+          if (weightSum > 0 && alive) {
+            setAmbientRgb({
+              r: Math.round(rSum / weightSum),
+              g: Math.round(gSum / weightSum),
+              b: Math.round(bSum / weightSum)
+            });
+          }
+        } catch {}
+      };
+      img.onerror = () => {
+        if (useCors && !isDataUri && alive) sampleImage(false);
+      };
+      img.src = media.albumCover;
     };
-    img.src = media.albumCover;
+
+    sampleImage(true);
     return () => { alive = false; };
   }, [media?.albumCover]);
 
@@ -433,7 +543,7 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
     } catch {}
   };
 
-  const navTabs = [
+  const allNavTabs = [
     { id: 'music', Icon: MusicIcon, label: 'Music' },
     { id: 'web', Icon: GlobeIcon, label: 'Web' },
     { id: 'notifications', Icon: BellIcon, label: 'Notifications' },
@@ -445,6 +555,7 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
     { id: 'phone', Icon: PhoneIcon, label: 'Quick Actions' },
     { id: 'calls', Icon: HeadphoneIcon, label: 'Calls' }
   ];
+  const navTabs = allNavTabs.filter((t) => visiblePanels[t.id] !== false);
 
   const isPlaying = Boolean(media?.isPlaying || media?.status === 'Playing');
   const now = new Date();
@@ -532,6 +643,9 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
         @keyframes miniPillBar1 { 0%, 100% { height: 4px; } 50% { height: 13px; } }
         @keyframes miniPillBar2 { 0%, 100% { height: 12px; } 50% { height: 5px; } }
         @keyframes miniPillBar3 { 0%, 100% { height: 6px; } 50% { height: 14px; } }
+        @keyframes auraPetRoam { 0%, 100% { transform: translateX(-38px); } 50% { transform: translateX(38px); } }
+        @keyframes auraPetHop { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-2.5px); } }
+        @keyframes auraPetBlink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
       `}</style>
 
       <div
@@ -541,7 +655,10 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
           position: 'fixed',
           top: 0,
           left: '50%',
-          transform: 'translateX(-50%)',
+          transform: `translate3d(-50%, 0, 0) scale(${isExpanded ? openScale : restingScale})`,
+          transformOrigin: 'top center',
+          transition: `transform ${motionDur} cubic-bezier(0.22, 1, 0.36, 1)`,
+          willChange: 'transform',
           zIndex: 99999,
           pointerEvents: 'auto',
           userSelect: 'none',
@@ -587,15 +704,52 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
-            transition: 'width 0.34s cubic-bezier(0.32, 0.72, 0, 1), height 0.34s cubic-bezier(0.32, 0.72, 0, 1), border-radius 0.34s cubic-bezier(0.32, 0.72, 0, 1)',
+            transition: `width ${motionDur} cubic-bezier(0.22, 1, 0.36, 1), height ${motionDur} cubic-bezier(0.22, 1, 0.36, 1), border-radius ${motionDur} cubic-bezier(0.22, 1, 0.36, 1)`,
             cursor: isExpanded ? 'default' : 'pointer',
             position: 'relative'
           }}
         >
+          {/* Real Blurred Cover-Art Ambient Backdrop (Zero CORS Failure) */}
+          {useAlbumTint && media?.albumCover && (isMusicTintActive || (!isExpanded && isPlaying)) && (
+            <>
+              <img
+                src={media.albumCover}
+                alt=""
+                style={{
+                  position: 'absolute',
+                  inset: '-20px',
+                  width: 'calc(100% + 40px)',
+                  height: 'calc(100% + 40px)',
+                  objectFit: 'cover',
+                  filter: isExpanded
+                    ? 'blur(34px) saturate(195%) brightness(0.62)'
+                    : 'blur(18px) saturate(180%) brightness(0.42)',
+                  opacity: isExpanded ? 0.92 : 0.72,
+                  pointerEvents: 'none',
+                  zIndex: 0,
+                  transition: 'opacity 0.4s ease'
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background: isExpanded
+                    ? 'linear-gradient(180deg, rgba(12,12,16,0.28) 0%, rgba(12,12,16,0.18) 45%, rgba(10,10,14,0.62) 100%)'
+                    : 'rgba(10,10,14,0.45)',
+                  pointerEvents: 'none',
+                  zIndex: 1
+                }}
+              />
+            </>
+          )}
+
           {/* ── COLLAPSED NOTCH PILL (TAP TO EXPAND) ── */}
           {!isExpanded ? (
             <div
               style={{
+                position: 'relative',
+                zIndex: 2,
                 width: '100%',
                 height: '100%',
                 padding: '0 14px',
@@ -605,35 +759,60 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                 gap: '10px'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-                {media?.albumCover ? (
-                  <img
-                    src={media.albumCover}
-                    alt=""
-                    style={{ width: '20px', height: '20px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }}
-                  />
-                ) : (
-                  <div style={{ width: '20px', height: '20px', borderRadius: '6px', backgroundColor: 'rgba(255,255,255,0.12)', flexShrink: 0 }} />
-                )}
-                <span style={{ fontSize: '12px', fontWeight: 700, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {media?.title || 'AuraBar'}
-                </span>
-                {media?.artist && (
-                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '80px' }}>
-                    {media.artist}
-                  </span>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '2.5px', height: '14px', flexShrink: 0 }}>
-                <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: isPlaying ? '#f47292' : 'rgba(255,255,255,0.38)', height: isPlaying ? undefined : '4px', animation: isPlaying ? 'miniPillBar1 0.65s infinite' : 'none' }} />
-                <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: isPlaying ? '#f47292' : 'rgba(255,255,255,0.38)', height: isPlaying ? undefined : '8px', animation: isPlaying ? 'miniPillBar2 0.8s infinite' : 'none' }} />
-                <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: isPlaying ? '#f47292' : 'rgba(255,255,255,0.38)', height: isPlaying ? undefined : '5px', animation: isPlaying ? 'miniPillBar3 0.7s infinite' : 'none' }} />
-              </div>
+              {isPlaying ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                    {media?.albumCover ? (
+                      <img
+                        src={media.albumCover}
+                        alt=""
+                        style={{ width: '20px', height: '20px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }}
+                      />
+                    ) : (
+                      <div style={{ width: '20px', height: '20px', borderRadius: '6px', backgroundColor: 'rgba(255,255,255,0.12)', flexShrink: 0 }} />
+                    )}
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {media?.title || 'Now Playing'}
+                    </span>
+                    {media?.artist && (
+                      <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.52)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '80px' }}>
+                        {media.artist}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '2.5px', height: '14px', flexShrink: 0 }}>
+                    <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: accentColor, height: isBatterySaver ? '6px' : undefined, animation: isBatterySaver ? 'none' : 'miniPillBar1 0.65s infinite' }} />
+                    <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: accentColor, height: isBatterySaver ? '11px' : undefined, animation: isBatterySaver ? 'none' : 'miniPillBar2 0.8s infinite' }} />
+                    <span style={{ width: '2.5px', borderRadius: '99px', backgroundColor: accentColor, height: isBatterySaver ? '7px' : undefined, animation: isBatterySaver ? 'none' : 'miniPillBar3 0.7s infinite' }} />
+                  </div>
+                </>
+              ) : timerRunning ? (
+                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', fontWeight: 800, color: '#ffffff', fontVariantNumeric: 'tabular-nums' }}>
+                  <span style={{ color: accentColor }}>● Focus</span>
+                  <span>{formatTimer(timerSec)}</span>
+                </div>
+              ) : (idleDisplay === 'pet' && islandPet !== 'none') ? (
+                <IslandPet type={islandPet} accent={accentColor} paused={isBatterySaver} />
+              ) : idleDisplay === 'clock' ? (
+                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', fontWeight: 700, color: '#ffffff', fontVariantNumeric: 'tabular-nums' }}>
+                  <span>{pillClockNow.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span style={{ color: 'rgba(255,255,255,0.58)' }}>{dayShort} {currentDateNum} {monthShort}</span>
+                </div>
+              ) : idleDisplay === 'telemetry' ? (
+                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: '#ffffff', fontVariantNumeric: 'tabular-nums' }}>
+                  <span>CPU <span style={{ color: accentColor }}>{telemetry?.cpu ?? 0}%</span></span>
+                  <span>GPU <span style={{ color: '#38bdf8' }}>{telemetry?.gpu ?? 0}%</span></span>
+                  <span>RAM <span style={{ color: '#f59e0b' }}>{telemetry?.ramPercent ?? 0}%</span></span>
+                </div>
+              ) : (
+                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div style={{ width: '44px', height: '4px', borderRadius: '999px', backgroundColor: 'rgba(255, 255, 255, 0.22)' }} />
+                </div>
+              )}
             </div>
           ) : (
             /* ── EXPANDED NOTCH TRAY ── */
-            <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', height: '100%' }}>
               {/* Top Icon Navigation Strip (Exact 10 Icons + Divider + Settings + Palette) */}
               <div
                 style={{
@@ -666,7 +845,7 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                               width: '3.5px',
                               height: '3.5px',
                               borderRadius: '50%',
-                              backgroundColor: '#f47292'
+                              backgroundColor: accentColor
                             }}
                           />
                         )}
@@ -692,7 +871,7 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                           width: '3.5px',
                           height: '3.5px',
                           borderRadius: '50%',
-                          backgroundColor: '#f47292'
+                          backgroundColor: accentColor
                         }}
                       />
                     )}
@@ -735,6 +914,7 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                     onControl={onControl}
                     onSeek={onSeek}
                     accentTint={accentCream}
+                    batterySaver={isBatterySaver}
                     onOpenDeck={() => {
                       setIsExpanded(false);
                       onOpenDeck?.();
@@ -873,7 +1053,6 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                     </div>
                   </div>
                 )}
-
                 {/* 3. NOTIFICATIONS TAB */}
                 {activeTab === 'notifications' && (
                   <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '8px' }}>
@@ -1052,7 +1231,7 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                               <span style={{ fontSize: '10px', fontWeight: isToday ? 800 : 600, color: isToday ? '#ffffff' : 'rgba(255,255,255,0.75)' }}>
                                 {weekDates[idx]}
                               </span>
-                              {isToday && <span style={{ width: '3px', height: '3px', borderRadius: '50%', backgroundColor: '#f47292', marginTop: '1px' }} />}
+                              {isToday && <span style={{ width: '3px', height: '3px', borderRadius: '50%', backgroundColor: accentColor, marginTop: '1px' }} />}
                             </div>
                           );
                         })}
@@ -1079,7 +1258,7 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                             cy="26"
                             r="22"
                             fill="none"
-                            stroke={timerRunning ? '#f47292' : 'rgba(255,255,255,0.55)'}
+                            stroke={timerRunning ? accentColor : 'rgba(255,255,255,0.55)'}
                             strokeWidth="3.2"
                             strokeLinecap="round"
                             strokeDasharray={ringCircumference}
@@ -1175,7 +1354,7 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px' }}>
                         <span style={{ width: '28px', fontWeight: 700, color: 'rgba(255,255,255,0.62)' }}>CPU</span>
-                        <Sparkline data={cpuHist} color="#f47292" />
+                        <Sparkline data={cpuHist} color={accentColor} />
                         <span style={{ width: '64px', textAlign: 'right', fontWeight: 700, color: '#ffffff' }}>
                           {telemetry?.cpu ?? 0}% <span style={{ color: 'rgba(255,255,255,0.58)' }}>{telemetry?.cpuTemp ?? 42}°</span>
                         </span>
@@ -1343,7 +1522,6 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                             <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.58)' }}>{focusMode ? 'On' : 'Off'}</div>
                           </div>
                         </div>
-
                         {/* Mute */}
                         <div
                           className="notch-tile"
@@ -1767,14 +1945,26 @@ export default function DynamicNotch({ media, telemetry, onControl, onSeek, onLa
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <button
-                        className="notch-tile"
-                        onClick={() => setIsExpanded(false)}
-                        style={{ padding: '7px 16px', borderRadius: '10px', border: 'none', backgroundColor: 'rgba(255,255,255,0.12)', color: '#fff', fontWeight: 700, fontSize: '11.5px', cursor: 'pointer' }}
-                      >
-                        Collapse Notch
-                      </button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          className="notch-tile"
+                          onClick={() => {
+                            setIsExpanded(false);
+                            onOpenStudio?.('island');
+                          }}
+                          style={{ padding: '7px 14px', borderRadius: '10px', border: 'none', backgroundColor: '#efeee8', color: '#141416', fontWeight: 800, fontSize: '11.5px', cursor: 'pointer' }}
+                        >
+                          Open AuraBar Studio
+                        </button>
+                        <button
+                          className="notch-tile"
+                          onClick={() => setIsExpanded(false)}
+                          style={{ padding: '7px 14px', borderRadius: '10px', border: 'none', backgroundColor: 'rgba(255,255,255,0.12)', color: '#fff', fontWeight: 700, fontSize: '11.5px', cursor: 'pointer' }}
+                        >
+                          Collapse
+                        </button>
+                      </div>
                       <button
                         className="notch-tile"
                         onClick={() => window.electronAPI?.exitApp?.()}

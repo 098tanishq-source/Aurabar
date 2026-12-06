@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import useAuraSettings from './store/useAuraSettings';
 import HomeDashboard from './components/HomeDashboard';
 import SpotifyCarThing from './components/SpotifyCarThing';
 import YTMusicDeck from './components/YTMusicDeck';
@@ -41,10 +42,11 @@ function classifySource(data) {
 }
 
 export default function App() {
-  // null | 'spotify' | 'ytmusic'
+  const store = useAuraSettings();
   const [activeDeck, setActiveDeck] = useState(null);
   const [openedApps, setOpenedApps] = useState([]);
-  const [volume, setVolume] = useState(74);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState('widgets');
 
   const [media, setMedia] = useState(IDLE_SPOTIFY);
   const [spotifyMedia, setSpotifyMedia] = useState(IDLE_SPOTIFY);
@@ -54,33 +56,38 @@ export default function App() {
   const [telemetry, setTelemetry] = useState({
     cpu: 18,
     cpuGhz: '2.60',
-    cpuTemp: 25,
-    ramUsed: '11.4',
-    ramTotal: '15.7',
-    ramPercent: 58
+    cpuTemp: 42,
+    gpu: 15,
+    gpuTemp: 41,
+    ramUsed: '10.2',
+    ramTotal: '16.0',
+    ramPercent: 58,
+    netDownBps: 0,
+    netUpBps: 0,
+    batteryPercent: 82,
+    batteryCharging: false
   });
 
-  const [currentTime, setCurrentTime] = useState('21:23');
-  const [calendarInfo, setCalendarInfo] = useState({
-    year: '2026',
-    monthNum: '12',
-    monthFull: 'DECEMBER',
-    dayNum: 5
+  const [calendarInfo, setCalendarInfo] = useState(() => {
+    const now = new Date();
+    return {
+      year: String(now.getFullYear()),
+      monthNum: String(now.getMonth() + 1).padStart(2, '0'),
+      monthFull: now.toLocaleString('en-US', { month: 'long' }).toUpperCase(),
+      dayNum: now.getDate()
+    };
   });
 
   useEffect(() => {
-    const updateDateTime = () => {
+    const timer = setInterval(() => {
       const now = new Date();
-      setCurrentTime(`${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
       setCalendarInfo({
         year: String(now.getFullYear()),
         monthNum: String(now.getMonth() + 1).padStart(2, '0'),
         monthFull: now.toLocaleString('en-US', { month: 'long' }).toUpperCase(),
         dayNum: now.getDate()
       });
-    };
-    updateDateTime();
-    const timer = setInterval(updateDateTime, 5000);
+    }, 30000);
     return () => clearInterval(timer);
   }, []);
 
@@ -104,7 +111,6 @@ export default function App() {
       };
 
       setMedia(normalized);
-
       if (src === 'spotify') {
         setSpotifyMedia(normalized);
         if (normalized.isPlaying) {
@@ -140,7 +146,7 @@ export default function App() {
     return () => unsubs.forEach((fn) => typeof fn === 'function' && fn());
   }, []);
 
-  const openSmartDeck = () => {
+  const openSmartDeck = useCallback(() => {
     const src = classifySource(media);
     if (src === 'ytmusic') {
       setOpenedApps((prev) => (prev.includes('YT Music') ? prev : [...prev, 'YT Music']));
@@ -149,54 +155,41 @@ export default function App() {
       setOpenedApps((prev) => (prev.includes('Spotify') ? prev : [...prev, 'Spotify']));
       setActiveDeck('spotify');
     }
-  };
+  }, [media]);
 
-  const handleVolumeChange = (newVol) => {
-    const clamped = Math.min(100, Math.max(0, newVol));
-    setVolume(clamped);
-    window.electronAPI?.setVolumeStep?.(newVol > volume ? 'up' : 'down');
-  };
-
-  const handleMediaControl = (action) => {
+  const handleMediaControl = useCallback((action) => {
     if (action === 'play-pause') {
       const flip = (m) => {
         const nextPlaying = m.status !== 'Playing';
         return { ...m, status: nextPlaying ? 'Playing' : 'Paused', isPlaying: nextPlaying };
       };
       setMedia(flip);
-      if (activeDeck === 'spotify') setSpotifyMedia(flip);
-      if (activeDeck === 'ytmusic') setYtMusicMedia(flip);
+      setSpotifyMedia((m) => (activeDeck === 'spotify' ? flip(m) : m));
+      setYtMusicMedia((m) => (activeDeck === 'ytmusic' ? flip(m) : m));
     }
     window.electronAPI?.sendKey?.(action);
-  };
+  }, [activeDeck]);
 
-  const handleSeek = (sec) => {
+  const handleSeek = useCallback((sec) => {
     setMedia((m) => ({ ...m, position: sec }));
-    if (activeDeck === 'spotify') setSpotifyMedia((m) => ({ ...m, position: sec }));
-    if (activeDeck === 'ytmusic') setYtMusicMedia((m) => ({ ...m, position: sec }));
+    setSpotifyMedia((m) => (activeDeck === 'spotify' ? { ...m, position: sec } : m));
+    setYtMusicMedia((m) => (activeDeck === 'ytmusic' ? { ...m, position: sec } : m));
     window.electronAPI?.seekMedia?.(sec);
-  };
+  }, [activeDeck]);
 
-  const handleLaunchApp = (appConfig) => {
+  const handleLaunchApp = useCallback((appConfig) => {
     const appName = appConfig?.name || '';
     const lower = appName.toLowerCase();
-
-    if (appName) {
-      setOpenedApps((prev) => (prev.includes(appName) ? prev : [...prev, appName]));
-    }
-
-    if (lower === 'spotify') {
-      setActiveDeck('spotify');
-      return;
-    }
-
-    if (lower === 'yt music' || lower === 'youtube music') {
-      setActiveDeck('ytmusic');
-      return;
-    }
-
+    if (appName) setOpenedApps((prev) => (prev.includes(appName) ? prev : [...prev, appName]));
+    if (lower === 'spotify') { setActiveDeck('spotify'); return; }
+    if (lower === 'yt music' || lower === 'youtube music') { setActiveDeck('ytmusic'); return; }
     window.electronAPI?.launchApp?.(appConfig);
-  };
+  }, []);
+
+  const handleOpenStudio = useCallback((tab = 'widgets') => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
 
   return (
     <div style={{ width: '100vw', height: '100vh', position: 'relative', overflow: 'hidden', userSelect: 'none' }}>
@@ -206,8 +199,6 @@ export default function App() {
           onClose={() => setActiveDeck(null)}
           onControl={handleMediaControl}
           onSeek={handleSeek}
-          volume={volume}
-          onVolumeChange={handleVolumeChange}
         />
       )}
 
@@ -223,11 +214,15 @@ export default function App() {
       )}
 
       <HomeDashboard
-        currentTime={currentTime}
         calendarInfo={calendarInfo}
         telemetry={telemetry}
         media={media}
         openedApps={openedApps}
+        store={store}
+        settingsOpen={settingsOpen}
+        settingsTab={settingsTab}
+        onOpenSettings={handleOpenStudio}
+        onCloseSettings={() => setSettingsOpen(false)}
         onControl={handleMediaControl}
         onOpenSpotifyDeck={openSmartDeck}
         onLaunchApp={handleLaunchApp}
@@ -237,10 +232,14 @@ export default function App() {
         <DynamicNotch
           media={media}
           telemetry={telemetry}
+          islandSettings={store.settings.island}
+          accentColor={store.settings.theme.accentColor}
+          onUpdateIsland={store.updateIsland}
           onControl={handleMediaControl}
           onSeek={handleSeek}
           onLaunchApp={handleLaunchApp}
           onOpenDeck={openSmartDeck}
+          onOpenStudio={handleOpenStudio}
         />
       )}
     </div>
