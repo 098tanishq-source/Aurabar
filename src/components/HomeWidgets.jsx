@@ -119,7 +119,7 @@ function WeatherIcon({ code = 0, isNight = false, size = 22, color = '#ffffff' }
   return <FallbackWeatherGlyph code={code} color={color} size={Math.round(size * 0.72)} />;
 }
 
-// ── 1. CLOCK WIDGET (5 Selectable Faces — Includes Original Digital Sweep) ──
+// ── 1. CLOCK WIDGET (6 Selectable Faces — Includes Digital Sweep + Rainmeter Mond) ──
 function DigitalSweepClock({ accent = '#ff3b30', textCol = '#ffffff', clock24h = true, batterySaver = false, surfaceStyle, isMinimalSurface = false }) {
   const [liveNow, setLiveNow] = useState(() => new Date());
 
@@ -282,10 +282,12 @@ function ClockFaceView({ widget, theme, batterySaver, surfaceStyle }) {
   }, []);
 
   const rawHr = now.getHours();
-  const hr = widget.clock24h !== false ? rawHr : rawHr % 12 || 12;
+  const is24h = widget.clock24h !== false;
+  const hr = is24h ? rawHr : rawHr % 12 || 12;
   const hh = String(hr).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
+  const ampm = rawHr >= 12 ? 'PM' : 'AM';
   const accent = widget.accentColor || theme.accentColor || '#ff3b30';
   const textCol = widget.textColor || '#ffffff';
   const dateLabel = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -296,11 +298,91 @@ function ClockFaceView({ widget, theme, batterySaver, surfaceStyle }) {
       <DigitalSweepClock
         accent={accent}
         textCol={textCol}
-        clock24h={widget.clock24h !== false}
+        clock24h={is24h}
         batterySaver={batterySaver}
         surfaceStyle={surfaceStyle}
         isMinimalSurface={widget.surface === 'minimal'}
       />
+    );
+  }
+
+  // Rainmeter Mond Clock Face
+  if (styleId === 'mond') {
+    const weekdayUpper = now.toLocaleDateString('en-US', { weekday: 'long' }).toUpperCase();
+    const dayNum = now.getDate();
+    const monthUpper = now.toLocaleDateString('en-US', { month: 'long' }).toUpperCase();
+    const yearNum = now.getFullYear();
+
+    return (
+      <div
+        style={{
+          width: '286px',
+          height: '148px',
+          borderRadius: 'var(--aura-radius)',
+          ...surfaceStyle,
+          padding: '14px 18px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '7px',
+          textAlign: 'center',
+          overflow: 'hidden'
+        }}
+      >
+        <div
+          style={{
+            fontSize: weekdayUpper.length > 7 ? '24px' : '28px',
+            fontWeight: 800,
+            color: textCol,
+            letterSpacing: '0.26em',
+            paddingLeft: '0.26em',
+            lineHeight: 1.05,
+            whiteSpace: 'nowrap',
+            textShadow: '0 4px 18px rgba(0, 0, 0, 0.55)'
+          }}
+        >
+          {weekdayUpper}
+        </div>
+
+        <div
+          style={{
+            fontSize: '11.5px',
+            fontWeight: 600,
+            color: textCol,
+            opacity: 0.84,
+            letterSpacing: '0.18em',
+            paddingLeft: '0.18em',
+            textShadow: '0 2px 10px rgba(0, 0, 0, 0.5)'
+          }}
+        >
+          {dayNum} {monthUpper}, {yearNum}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            fontSize: '14px',
+            fontWeight: 700,
+            color: textCol,
+            opacity: 0.92,
+            letterSpacing: '0.16em',
+            fontVariantNumeric: 'tabular-nums',
+            textShadow: '0 2px 10px rgba(0, 0, 0, 0.5)'
+          }}
+        >
+          <span style={{ color: accent, fontWeight: 900 }}>—</span>
+          <span>
+            {hh}
+            <span style={{ opacity: batterySaver || now.getSeconds() % 2 === 0 ? 1 : 0.4, transition: 'opacity 0.2s ease' }}>:</span>
+            {mm}
+            {!is24h ? ` ${ampm}` : ''}
+          </span>
+          <span style={{ color: accent, fontWeight: 900 }}>—</span>
+        </div>
+      </div>
     );
   }
 
@@ -438,7 +520,7 @@ function ClockFaceView({ widget, theme, batterySaver, surfaceStyle }) {
   );
 }
 
-// ── 2. STUDY / FOCUS TIMER WIDGET (Matching Liquid Glass Study 25:00 Card) ──
+// ── 2. STUDY / FOCUS TIMER WIDGET ──
 function StudyTimerCard({ widget, theme, surfaceStyle }) {
   const [presetMin, setPresetMin] = useState(25);
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
@@ -565,7 +647,7 @@ function StudyTimerCard({ widget, theme, surfaceStyle }) {
   );
 }
 
-// ── 3. 4-RING TELEMETRY WIDGET (2x2 Glowing Rings with Hardware Icons) ──
+// ── 3. 4-RING TELEMETRY WIDGET ──
 function RingGlyph({ kind, color = '#ffffff' }) {
   if (kind === 'cpu') {
     return (
@@ -670,7 +752,7 @@ function TelemetryRingsCard({ widget, theme, telemetry, surfaceStyle }) {
   );
 }
 
-// ── 4. TWO-COLUMN SCHEDULE / AGENDA WIDGET (Matching macOS Timeline Reference) ──
+// ── 4. TWO-COLUMN SCHEDULE / AGENDA WIDGET ──
 function ScheduleAgendaCard({ widget, theme, surfaceStyle }) {
   const [items, setItems] = useState(() => {
     try {
@@ -843,6 +925,7 @@ const HomeWidget = memo(function HomeWidget({
   telemetry,
   calendarInfo,
   weather,
+  onRefreshWeather,
   onControl,
   onOpenDeck,
   onSelect,
@@ -911,6 +994,13 @@ const HomeWidget = memo(function HomeWidget({
       case 'weather':
         return (
           <div
+            onClick={(e) => {
+              if (!editMode) {
+                e.stopPropagation();
+                onRefreshWeather?.();
+              }
+            }}
+            title={weather?.isOffline ? 'Offline — showing cached forecast (tap to retry)' : 'Live Open-Meteo forecast (tap to refresh)'}
             style={{
               width: '308px',
               height: '148px',
@@ -920,19 +1010,27 @@ const HomeWidget = memo(function HomeWidget({
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
-              color: textCol
+              color: textCol,
+              cursor: editMode ? 'grab' : 'pointer'
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
-                <div style={{ fontSize: '11.5px', fontWeight: 600, opacity: 0.88 }}>Delhi ↗</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', fontWeight: 600, opacity: 0.9 }}>
+                  <span>{weather?.city || 'Delhi'} ↗</span>
+                  {weather?.isOffline && (
+                    <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 6px', borderRadius: '999px', backgroundColor: 'rgba(250, 204, 21, 0.22)', color: '#fde047' }}>
+                      CACHED
+                    </span>
+                  )}
+                </div>
                 <div style={{ fontSize: '36px', fontWeight: 700, lineHeight: 1, letterSpacing: '-0.03em', marginTop: '2px' }}>
                   {weather?.temp ?? 23}°
                 </div>
               </div>
               <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <WeatherIcon code={weather?.code ?? 0} isNight={isNightNow} size={24} color={textCol} />
+                  <WeatherIcon code={weather?.code ?? 0} isNight={weather?.isNight ?? isNightNow} size={24} color={textCol} />
                   <span style={{ fontSize: '11.5px', fontWeight: 600 }}>{weather?.label ?? 'Clear'}</span>
                 </div>
                 <span style={{ fontSize: '10px', opacity: 0.74, marginTop: '1px' }}>
@@ -942,14 +1040,7 @@ const HomeWidget = memo(function HomeWidget({
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid rgba(255, 255, 255, 0.16)', paddingTop: '5px' }}>
-              {(weather?.hourly || [
-                { time: '10 am', temp: 20, code: 0, isNight: false },
-                { time: '11 am', temp: 22, code: 0, isNight: false },
-                { time: '12 pm', temp: 24, code: 1, isNight: false },
-                { time: '1 pm', temp: 25, code: 1, isNight: false },
-                { time: '2 pm', temp: 26, code: 2, isNight: false },
-                { time: '3 pm', temp: 25, code: 2, isNight: false }
-              ]).map((slot, idx) => (
+              {(weather?.hourly || []).map((slot, idx) => (
                 <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
                   <span style={{ fontSize: '8.8px', fontWeight: 600, opacity: 0.78 }}>{slot.time}</span>
                   <WeatherIcon code={slot.code} isNight={slot.isNight} size={18} color={textCol} />

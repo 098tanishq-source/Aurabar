@@ -9,6 +9,7 @@ const { spawn, exec } = require('child_process');
 let mainWindow = null;
 let mediaBridgeProcess = null;
 let telemetryWorkerProcess = null;
+let activeWindowWorkerProcess = null;
 let ytmQueueServer = null;
 
 let currentMediaState = {
@@ -27,6 +28,14 @@ let currentMediaState = {
 let currentYTMQueue = { connected: false, items: [] };
 let lastQueueHash = '';
 let pendingYTMCommand = null;
+
+// Active Window & Profile State
+let currentActiveWindow = {
+  pid: 0,
+  process: '',
+  title: '',
+  profile: 'default'
+};
 
 // Live Telemetry State
 let prevCpuTicks = null;
@@ -57,6 +66,142 @@ function runPowerShell(script) {
   );
 }
 
+function resolveAppProfile(processName = '', windowTitle = '') {
+  const p = (processName || '').toLowerCase();
+  const t = (windowTitle || '').toLowerCase();
+
+  // 1. Gaming Profile
+  if (
+    p.includes('valorant') ||
+    p.includes('cs2') ||
+    p.includes('steam') ||
+    p.includes('alanwake') ||
+    p.includes('epicgames') ||
+    p.includes('riot') ||
+    p.includes('carparking') ||
+    p.includes('wuthering') ||
+    p.includes('game')
+  ) {
+    return 'gaming';
+  }
+
+  // 2. Coding & Terminal Profile
+  if (
+    p === 'code' ||
+    p.includes('code') ||
+    p === 'windowsterminal' ||
+    p.includes('windowsterminal') ||
+    p === 'wt' ||
+    p === 'cmd' ||
+    p === 'powershell' ||
+    p === 'devenv' ||
+    t.includes('visual studio code') ||
+    t.includes('.jsx') ||
+    t.includes('.tsx') ||
+    t.includes('.py') ||
+    t.includes('command prompt') ||
+    t.includes('terminal')
+  ) {
+    return 'coding';
+  }
+
+  // 3. Media & Browser Profile
+  if (
+    p.includes('spotify') ||
+    p.includes('brave') ||
+    p.includes('chrome') ||
+    p.includes('msedge') ||
+    p.includes('firefox') ||
+    t.includes('youtube') ||
+    t.includes('spotify') ||
+    t.includes('soundcloud') ||
+    t.includes('music')
+  ) {
+    return 'media';
+  }
+
+  return 'default';
+}
+
+// ── Resident Win32 Active Window Worker (0% CPU / Zero-Spawn) ──
+function startActiveWindowWorker() {
+  const psScript = `
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public class AuraWindowTracker {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int processId);
+  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+}
+"@
+$lastPid = 0
+$lastTitle = ""
+
+while ($true) {
+  try {
+    $hwnd = [AuraWindowTracker]::GetForegroundWindow()
+    if ($hwnd -ne [IntPtr]::Zero) {
+      $pId = 0
+      [AuraWindowTracker]::GetWindowThreadProcessId($hwnd, [ref]$pId)
+      if ($pId -gt 0) {
+        $sb = New-Object System.Text.StringBuilder 256
+        [AuraWindowTracker]::GetWindowText($hwnd, $sb, 256) | Out-Null
+        $title = $sb.ToString()
+        if ($pId -ne $lastPid -or $title -ne $lastTitle) {
+          $lastPid = $pId
+          $lastTitle = $title
+          $proc = [System.Diagnostics.Process]::GetProcessById($pId)
+          $pname = $proc.ProcessName
+          $payload = @{
+            pid = $pId
+            process = $pname
+            title = $title
+          } | ConvertTo-Json -Compress
+          Write-Output $payload
+        }
+      }
+    }
+  } catch {}
+  Start-Sleep -Milliseconds 450
+}
+`;
+
+  try {
+    activeWindowWorkerProcess = runPowerShell(psScript);
+    let buf = '';
+    activeWindowWorkerProcess.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{')) continue;
+        try {
+          const parsed = JSON.parse(trimmed);
+          const profile = resolveAppProfile(parsed.process, parsed.title);
+          currentActiveWindow = {
+            pid: parsed.pid || 0,
+            process: parsed.process || '',
+            title: parsed.title || '',
+            profile
+          };
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('active-window-context', currentActiveWindow);
+          }
+        } catch {}
+      }
+    });
+
+    activeWindowWorkerProcess.on('exit', () => {
+      activeWindowWorkerProcess = null;
+    });
+  } catch (err) {
+    console.error('[AuraBar] Window Tracker Worker failed:', err);
+  }
+}
+
 function detectSource(appId, explicitSource) {
   if (explicitSource === 'spotify' || explicitSource === 'ytmusic') return explicitSource;
   const lower = (appId || '').toLowerCase();
@@ -74,7 +219,6 @@ function detectSource(appId, explicitSource) {
   return 'other';
 }
 
-// ── Real-Time Delta CPU + RAM Computation (Zero Overhead) ──
 function getCpuDeltaPercent() {
   const cpus = os.cpus();
   let idle = 0;
@@ -126,7 +270,6 @@ function buildTelemetryPayload() {
   };
 }
 
-// ── Single Resident PowerShell Hardware Telemetry Worker (GPU, Network, Battery, Brightness) ──
 function startHardwareTelemetryWorker() {
   const psScript = `
 $prevRx = 0
@@ -235,7 +378,6 @@ while ($true) {
   } catch {}
 }
 
-// ── Native Windows CoreAudio Volume & Mute Control (Zero External Exes) ──
 function setWindowsAudio({ volumePercent = null, mute = null }) {
   const actions = [];
   if (typeof volumePercent === 'number') {
@@ -290,7 +432,6 @@ ${actions.join('\n')}
   runPowerShell(ps);
 }
 
-// ── YouTube Music Queue Bridge Server (127.0.0.1:43821) ──
 function startYTMQueueServer() {
   ytmQueueServer = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -442,6 +583,24 @@ function sendBridgeCommand(cmd) {
   }
 }
 
+function detectImageMime(buf) {
+  if (!buf || buf.length < 4) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return 'image/webp';
+  if (buf[0] === 0x42 && buf[1] === 0x4d) return 'image/bmp';
+  return 'image/jpeg';
+}
+
+function readRegistryWallpaperPath() {
+  return new Promise((resolve) => {
+    exec('reg query "HKCU\\Control Panel\\Desktop" /v WallPaper', { windowsHide: true }, (err, stdout) => {
+      if (err || !stdout) return resolve('');
+      const match = stdout.match(/WallPaper\s+REG_SZ\s+(.+)/i);
+      resolve(match ? match[1].trim() : '');
+    });
+  });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1920,
@@ -471,6 +630,7 @@ function createWindow() {
     mainWindow.webContents.send('ytm-queue-data', currentYTMQueue);
     mainWindow.webContents.send('telemetry-data', buildTelemetryPayload());
     mainWindow.webContents.send('clipboard-history', clipboardHistory);
+    mainWindow.webContents.send('active-window-context', currentActiveWindow);
   });
 }
 
@@ -478,6 +638,35 @@ function createWindow() {
 ipcMain.handle('get-live-media', () => currentMediaState);
 ipcMain.handle('get-ytm-queue', () => currentYTMQueue);
 ipcMain.handle('get-clipboard-history', () => clipboardHistory);
+ipcMain.handle('get-active-window', () => currentActiveWindow);
+
+ipcMain.handle('get-windows-wallpaper', async () => {
+  try {
+    const candidates = [];
+    if (process.env.APPDATA) {
+      candidates.push(path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper'));
+    }
+    const regPath = await readRegistryWallpaperPath();
+    if (regPath) candidates.push(regPath);
+
+    for (const filePath of candidates) {
+      if (filePath && fs.existsSync(filePath)) {
+        const stat = fs.statSync(filePath);
+        if (stat.isFile() && stat.size > 0 && stat.size < 25 * 1024 * 1024) {
+          const buf = fs.readFileSync(filePath);
+          const mime = detectImageMime(buf);
+          return {
+            dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+            path: filePath
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[AuraBar] Failed to read Windows wallpaper:', err);
+  }
+  return null;
+});
 
 ipcMain.on('ytm-play-queue-index', (_, index) => {
   if (typeof index === 'number' && index >= 0) {
@@ -541,6 +730,32 @@ ipcMain.on('set-power-plan', (_, mode) => {
   if (guid) {
     liveHardware.powerPlan = mode;
     exec(`powercfg /setactive ${guid}`);
+  }
+});
+
+// ── Profile Macros & Shortcut Execution ──
+ipcMain.on('trigger-macro', (_, action) => {
+  switch (action) {
+    case 'discord-mute':
+      runPowerShell(`$ws = New-Object -ComObject WScript.Shell; $ws.SendKeys('^+M')`);
+      break;
+    case 'discord-deafen':
+      runPowerShell(`$ws = New-Object -ComObject WScript.Shell; $ws.SendKeys('^+D')`);
+      break;
+    case 'git-status':
+      exec('start wt cmd /k "git status"');
+      break;
+    case 'git-pull':
+      exec('start wt cmd /k "git pull"');
+      break;
+    case 'npm-dev':
+      exec('start wt cmd /k "npm run dev"');
+      break;
+    case 'npm-build':
+      exec('start wt cmd /k "npm run build"');
+      break;
+    default:
+      break;
   }
 });
 
@@ -688,16 +903,15 @@ app.whenReady().then(() => {
   startYTMQueueServer();
   startNativeMediaBridge();
   startHardwareTelemetryWorker();
+  startActiveWindowWorker();
   createWindow();
 
-  // Emit merged real-time telemetry every 1.5s
   setInterval(() => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('telemetry-data', buildTelemetryPayload());
     }
   }, 1500);
 
-  // Watch system clipboard every 1.2s
   setInterval(() => {
     try {
       const text = (clipboard.readText() || '').trim();
@@ -723,6 +937,10 @@ app.on('before-quit', () => {
   if (telemetryWorkerProcess) {
     try { telemetryWorkerProcess.kill(); } catch {}
     telemetryWorkerProcess = null;
+  }
+  if (activeWindowWorkerProcess) {
+    try { activeWindowWorkerProcess.kill(); } catch {}
+    activeWindowWorkerProcess = null;
   }
   if (mediaBridgeProcess) {
     sendBridgeCommand('exit');

@@ -32,6 +32,8 @@ const api = {
   toggleMute: (muted) => ipcRenderer.send('toggle-mute', muted),
   setPowerPlan: (mode) => ipcRenderer.send('set-power-plan', mode),
   systemAction: (action) => ipcRenderer.send('system-action', action),
+  // Windows Main Screen Wallpaper Sync
+  getWindowsWallpaper: () => ipcRenderer.invoke('get-windows-wallpaper'),
   // Clipboard & File Shelf
   getClipboardHistory: () => ipcRenderer.invoke('get-clipboard-history'),
   onClipboardHistory: (callback) => {
@@ -42,6 +44,14 @@ const api = {
   copyText: (text) => ipcRenderer.send('copy-text', text),
   selectShelfFile: () => ipcRenderer.invoke('select-shelf-file'),
   openFilePath: (filePath) => ipcRenderer.send('open-file-path', filePath),
+  // Active Window & App Morphing Profiles
+  getActiveWindow: () => ipcRenderer.invoke('get-active-window'),
+  onActiveWindowContext: (callback) => {
+    const handler = (_, data) => callback(data);
+    ipcRenderer.on('active-window-context', handler);
+    return () => ipcRenderer.removeListener('active-window-context', handler);
+  },
+  triggerMacro: (action) => ipcRenderer.send('trigger-macro', action),
   // App Launcher
   launchApp: (config) => ipcRenderer.send('launch-app-target', config),
   launchAppTarget: (config) => ipcRenderer.send('launch-app-target', config),

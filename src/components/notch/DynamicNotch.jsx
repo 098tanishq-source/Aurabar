@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import NotchMusicView from './NotchMusicView';
+import useLiveWeather from '../../hooks/useLiveWeather';
 import {
   MusicIcon,
   GlobeIcon,
@@ -42,17 +43,6 @@ function getISOWeek(date) {
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
-}
-
-function weatherCodeToLabel(code) {
-  if (code === 0) return 'Clear';
-  if (code <= 3) return 'Partly Cloudy';
-  if (code === 45 || code === 48) return 'Fog';
-  if (code >= 51 && code <= 67) return 'Rain';
-  if (code >= 71 && code <= 77) return 'Snow';
-  if (code >= 80 && code <= 82) return 'Showers';
-  if (code >= 95) return 'Storm';
-  return 'Clear';
 }
 
 function Sparkline({ data, color, width = 82, height = 14 }) {
@@ -112,7 +102,6 @@ function VerticalTouchSlider({ value, onChange, icon, height = 132 }) {
         boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)'
       }}
     >
-      {/* Off-White Rising Fill */}
       <div
         style={{
           position: 'absolute',
@@ -124,7 +113,6 @@ function VerticalTouchSlider({ value, onChange, icon, height = 132 }) {
           transition: draggingRef.current ? 'none' : 'height 0.12s ease-out'
         }}
       />
-      {/* Top Percentage Label */}
       <div
         style={{
           position: 'absolute',
@@ -141,7 +129,6 @@ function VerticalTouchSlider({ value, onChange, icon, height = 132 }) {
       >
         {value}%
       </div>
-      {/* Bottom Icon */}
       <div
         style={{
           position: 'absolute',
@@ -227,6 +214,8 @@ export default function DynamicNotch({
   const [pillClockNow, setPillClockNow] = useState(() => new Date());
   const notchRef = useRef(null);
 
+  const { weather } = useLiveWeather();
+
   const useAlbumTint = typeof islandSettings?.dynamicTint === 'boolean' ? islandSettings.dynamicTint : localAlbumTint;
   const setUseAlbumTint = (updater) => {
     const nextVal = typeof updater === 'function' ? updater(useAlbumTint) : Boolean(updater);
@@ -257,23 +246,16 @@ export default function DynamicNotch({
     return () => clearInterval(id);
   }, [idleDisplay, isExpanded, isBatterySaver]);
 
-  // Dynamic Album-Art Ambient Color
   const [ambientRgb, setAmbientRgb] = useState({ r: 108, g: 82, b: 62 });
 
-  // Live Telemetry Sparkline History
   const [cpuHist, setCpuHist] = useState([12, 14, 18, 15, 22, 16, 14, 18, 15, 19, 14, 12]);
   const [gpuHist, setGpuHist] = useState([18, 22, 20, 26, 24, 30, 28, 25, 22, 26, 24, 20]);
   const [ramHist, setRamHist] = useState([56, 56, 57, 57, 58, 58, 58, 59, 58, 58, 58, 58]);
 
-  // Live Weather (Open-Meteo Delhi)
-  const [weather, setWeather] = useState({ temp: 23, high: 28, low: 17, label: 'Clear' });
-
-  // Focus Timer
   const [focusMinutes, setFocusMinutes] = useState(25);
   const [timerSec, setTimerSec] = useState(25 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
 
-  // Control Center State
   const [brightness, setBrightness] = useState(90);
   const [volume, setVolume] = useState(100);
   const [wifiOn, setWifiOn] = useState(true);
@@ -283,7 +265,6 @@ export default function DynamicNotch({
   const [sysMuted, setSysMuted] = useState(false);
   const [powerPlan, setPowerPlan] = useState('balanced');
 
-  // Calls / Audio Test State
   const [isMicMuted, setIsMicMuted] = useState(true);
   const [isCameraOn, setIsCameraOn] = useState(false);
   const [speakerLevel, setSpeakerLevel] = useState(48);
@@ -295,7 +276,6 @@ export default function DynamicNotch({
   const [inIdx, setInIdx] = useState(0);
   const videoRef = useRef(null);
 
-  // Web Shortcuts
   const [customSites, setCustomSites] = useState(() => {
     try {
       const saved = localStorage.getItem('aurabar_notch_sites');
@@ -305,7 +285,6 @@ export default function DynamicNotch({
   const [isAddingSite, setIsAddingSite] = useState(false);
   const [siteInput, setSiteInput] = useState('');
 
-  // Clipboard & File Shelf & Notifications
   const [clipHistory, setClipHistory] = useState([]);
   const [copiedId, setCopiedId] = useState(null);
   const [shelfFiles, setShelfFiles] = useState(() => {
@@ -323,7 +302,6 @@ export default function DynamicNotch({
     setNotifications((prev) => [{ id: Date.now(), title, desc, time }, ...prev].slice(0, 8));
   };
 
-  // Sync live telemetry into sparklines & control sliders
   useEffect(() => {
     if (!telemetry) return;
     if (typeof telemetry.cpu === 'number') {
@@ -343,29 +321,6 @@ export default function DynamicNotch({
     }
   }, [telemetry]);
 
-  // Fetch real live Delhi weather every 15 minutes
-  useEffect(() => {
-    const loadWeather = () => {
-      fetch('https://api.open-meteo.com/v1/forecast?latitude=28.6139&longitude=77.2090&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.current) {
-            setWeather({
-              temp: Math.round(d.current.temperature_2m),
-              high: Math.round(d.daily?.temperature_2m_max?.[0] ?? 28),
-              low: Math.round(d.daily?.temperature_2m_min?.[0] ?? 17),
-              label: weatherCodeToLabel(d.current.weather_code)
-            });
-          }
-        })
-        .catch(() => {});
-    };
-    loadWeather();
-    const id = setInterval(loadWeather, 15 * 60 * 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  // Subscribe to Clipboard History
   useEffect(() => {
     window.electronAPI?.getClipboardHistory?.().then((list) => {
       if (Array.isArray(list)) setClipHistory(list);
@@ -375,7 +330,6 @@ export default function DynamicNotch({
     });
   }, []);
 
-  // Extract Vibrant Dominant Album Cover Color for Ears & Waveform Accent
   useEffect(() => {
     if (!media?.albumCover) return;
     let alive = true;
@@ -427,7 +381,6 @@ export default function DynamicNotch({
     return () => { alive = false; };
   }, [media?.albumCover]);
 
-  // Enumerate Real Audio Devices when Calls tab opens
   useEffect(() => {
     if (!isExpanded || activeTab !== 'calls') return;
     navigator.mediaDevices?.enumerateDevices?.().then((devs) => {
@@ -438,7 +391,6 @@ export default function DynamicNotch({
     }).catch(() => {});
   }, [isExpanded, activeTab]);
 
-  // Tap/Click Outside to Collapse (PointerDown works for both touch & mouse)
   useEffect(() => {
     const handleOutside = (e) => {
       if (autoCollapse && isExpanded && notchRef.current && !notchRef.current.contains(e.target)) {
@@ -449,7 +401,6 @@ export default function DynamicNotch({
     return () => window.removeEventListener('pointerdown', handleOutside);
   }, [isExpanded, autoCollapse]);
 
-  // Focus Timer Countdown
   useEffect(() => {
     if (!timerRunning) return;
     const id = setInterval(() => {
@@ -466,7 +417,6 @@ export default function DynamicNotch({
     return () => clearInterval(id);
   }, [timerRunning, focusMinutes]);
 
-  // Live Webcam Stream for Calls Tab
   useEffect(() => {
     let stream = null;
     if (isCameraOn && isExpanded && activeTab === 'calls' && videoRef.current) {
@@ -483,7 +433,6 @@ export default function DynamicNotch({
     };
   }, [isCameraOn, isExpanded, activeTab]);
 
-  // Live Microphone RMS Level Test
   useEffect(() => {
     if (!isTestingMic || !isExpanded || activeTab !== 'calls') {
       setMicLevel(0);
@@ -580,10 +529,13 @@ export default function DynamicNotch({
   const isMusicTintActive = isExpanded && activeTab === 'music' && useAlbumTint;
   const { r, g, b } = ambientRgb;
   const shellBg = isMusicTintActive
-    ? `radial-gradient(circle at 38% 35%, rgba(${Math.min(255, r + 35)}, ${Math.min(255, g + 25)}, ${Math.min(255, b + 15)}, 0.72) 0%, rgba(${Math.round(r * 0.45)}, ${Math.round(g * 0.4)}, ${Math.round(b * 0.35)}, 0.88) 55%, rgba(20, 16, 14, 0.96) 100%)`
-    : 'linear-gradient(180deg, rgba(24, 24, 26, 0.95) 0%, rgba(16, 16, 18, 0.97) 100%)';
+    ? `radial-gradient(circle at 38% 35%, rgba(${Math.min(255, r + 35)}, ${Math.min(255, g + 25)}, ${Math.min(255, b + 15)}, 0.72) 0%, rgba(${Math.round(r * 0.45)}, ${Math.round(g * 0.4)}, ${Math.round(b * 0.35)}, var(--aura-notch-opacity, 0.92)) 55%, rgba(16, 14, 14, var(--aura-notch-opacity, 0.94)) 100%)`
+    : 'linear-gradient(180deg, rgba(24, 24, 28, var(--aura-notch-opacity, 0.92)) 0%, rgba(14, 14, 18, var(--aura-notch-opacity, 0.96)) 100%)';
 
-  const earFill = isMusicTintActive ? `rgba(${Math.round(r * 0.5)}, ${Math.round(g * 0.45)}, ${Math.round(b * 0.4)}, 0.92)` : 'rgba(24, 24, 26, 0.95)';
+  const earFill = isMusicTintActive
+    ? `rgba(${Math.round(r * 0.5)}, ${Math.round(g * 0.45)}, ${Math.round(b * 0.4)}, var(--aura-notch-opacity, 0.92))`
+    : 'rgba(24, 24, 28, var(--aura-notch-opacity, 0.92))';
+
   const accentCream = useAlbumTint
     ? `rgb(${Math.min(255, Math.round(r * 0.45 + 165))}, ${Math.min(255, Math.round(g * 0.45 + 150))}, ${Math.min(255, Math.round(b * 0.45 + 135))})`
     : '#e5e5ea';
@@ -665,7 +617,6 @@ export default function DynamicNotch({
           fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', sans-serif"
         }}
       >
-        {/* Left & Right Concave Top Ears (macOS Notch Curve) */}
         <svg
           width="18"
           height="18"
@@ -683,7 +634,6 @@ export default function DynamicNotch({
           <path d="M18,0 L0,0 L0,18 C0,8 8,0 18,0 Z" fill={earFill} />
         </svg>
 
-        {/* Main Expanding Notch Container */}
         <div
           onClick={() => {
             if (!isExpanded) setIsExpanded(true);
@@ -692,15 +642,15 @@ export default function DynamicNotch({
             width: isExpanded ? '548px' : '286px',
             height: isExpanded ? '234px' : '36px',
             background: shellBg,
-            backdropFilter: 'blur(42px) saturate(200%)',
-            WebkitBackdropFilter: 'blur(42px) saturate(200%)',
+            backdropFilter: 'blur(var(--aura-notch-blur, 42px)) saturate(200%)',
+            WebkitBackdropFilter: 'blur(var(--aura-notch-blur, 42px)) saturate(200%)',
             borderRadius: isExpanded ? '0 0 28px 28px' : '0 0 18px 18px',
-            borderLeft: '1px solid rgba(255, 255, 255, 0.13)',
-            borderRight: '1px solid rgba(255, 255, 255, 0.13)',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.13)',
+            borderLeft: '1px solid rgba(var(--aura-accent-rgb, 255, 255, 255), 0.22)',
+            borderRight: '1px solid rgba(var(--aura-accent-rgb, 255, 255, 255), 0.22)',
+            borderBottom: '1px solid rgba(var(--aura-accent-rgb, 255, 255, 255), 0.26)',
             boxShadow: isExpanded
-              ? '0 24px 64px rgba(0, 0, 0, 0.85)'
-              : '0 8px 24px rgba(0, 0, 0, 0.72)',
+              ? '0 24px 64px rgba(0, 0, 0, 0.85), 0 0 36px var(--aura-accent-glow, rgba(244, 114, 146, 0.35))'
+              : '0 8px 24px rgba(0, 0, 0, 0.72), 0 0 18px var(--aura-accent-glow, rgba(244, 114, 146, 0.25))',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
@@ -709,7 +659,6 @@ export default function DynamicNotch({
             position: 'relative'
           }}
         >
-          {/* Real Blurred Cover-Art Ambient Backdrop (Zero CORS Failure) */}
           {useAlbumTint && media?.albumCover && (isMusicTintActive || (!isExpanded && isPlaying)) && (
             <>
               <img
@@ -744,7 +693,6 @@ export default function DynamicNotch({
             </>
           )}
 
-          {/* ── COLLAPSED NOTCH PILL (TAP TO EXPAND) ── */}
           {!isExpanded ? (
             <div
               style={{
@@ -811,9 +759,7 @@ export default function DynamicNotch({
               )}
             </div>
           ) : (
-            /* ── EXPANDED NOTCH TRAY ── */
             <div onClick={(e) => e.stopPropagation()} style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', height: '100%' }}>
-              {/* Top Icon Navigation Strip (Exact 10 Icons + Divider + Settings + Palette) */}
               <div
                 style={{
                   height: '42px',
@@ -853,10 +799,8 @@ export default function DynamicNotch({
                     );
                   })}
 
-                  {/* Vertical Divider */}
                   <div style={{ width: '1px', height: '14px', backgroundColor: 'rgba(255,255,255,0.18)', margin: '0 4px' }} />
 
-                  {/* Settings Gear Tab */}
                   <button
                     className="notch-tab-btn"
                     title="Settings"
@@ -878,7 +822,6 @@ export default function DynamicNotch({
                   </button>
                 </div>
 
-                {/* Far-Right Palette Button (on Music tab, toggles ambient cover tint) */}
                 {activeTab === 'music' && (
                   <button
                     className="notch-tile"
@@ -905,7 +848,6 @@ export default function DynamicNotch({
                 )}
               </div>
 
-              {/* ── ACTIVE TAB BODY ── */}
               <div style={{ flex: 1, padding: '8px 20px 14px', minHeight: 0, overflow: 'hidden' }}>
                 {/* 1. MUSIC TAB */}
                 {activeTab === 'music' && (
@@ -1000,7 +942,6 @@ export default function DynamicNotch({
                         </div>
                       ))}
 
-                      {/* + Add a site dashed slot */}
                       {!isAddingSite ? (
                         <button
                           className="notch-tile"
@@ -1053,6 +994,7 @@ export default function DynamicNotch({
                     </div>
                   </div>
                 )}
+
                 {/* 3. NOTIFICATIONS TAB */}
                 {activeTab === 'notifications' && (
                   <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '8px' }}>
@@ -1186,10 +1128,9 @@ export default function DynamicNotch({
                   </div>
                 )}
 
-                {/* 6. WIDGETS & REAL-TIME TELEMETRY TAB (Exact 2x2 Layout) */}
+                {/* 6. WIDGETS & REAL-TIME TELEMETRY TAB */}
                 {activeTab === 'widgets' && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: '8px', height: '100%' }}>
-                    {/* Top-Left: Week Calendar Card */}
                     <div
                       style={{
                         backgroundColor: 'rgba(255, 255, 255, 0.06)',
@@ -1238,7 +1179,6 @@ export default function DynamicNotch({
                       </div>
                     </div>
 
-                    {/* Top-Right: Focus Timer Card */}
                     <div
                       style={{
                         backgroundColor: 'rgba(255, 255, 255, 0.06)',
@@ -1249,7 +1189,6 @@ export default function DynamicNotch({
                         gap: '12px'
                       }}
                     >
-                      {/* Circular Progress Ring */}
                       <div style={{ position: 'relative', width: '52px', height: '52px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <svg width="52" height="52" viewBox="0 0 52 52" style={{ transform: 'rotate(-90deg)' }}>
                           <circle cx="26" cy="26" r="22" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="3.2" />
@@ -1319,7 +1258,6 @@ export default function DynamicNotch({
                       </div>
                     </div>
 
-                    {/* Bottom-Left: Live Delhi Weather Card */}
                     <div
                       style={{
                         backgroundColor: 'rgba(255, 255, 255, 0.06)',
@@ -1332,15 +1270,16 @@ export default function DynamicNotch({
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span style={{ fontSize: '26px', fontWeight: 800, color: '#ffffff', lineHeight: 1 }}>{weather.temp}°</span>
-                        <MoonIcon size={20} color="#e5e5ea" />
+                        {weather.isNight ? <MoonIcon size={20} color="#e5e5ea" /> : <SunIcon size={20} color="#facc15" />}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px' }}>
-                        <span style={{ color: 'rgba(255,255,255,0.8)', fontWeight: 600 }}>{weather.label}</span>
+                        <span style={{ color: 'rgba(255,255,255,0.8)', fontWeight: 600 }}>
+                          {weather.label}{weather.isOffline ? ' · Cached' : ''}
+                        </span>
                         <span style={{ color: 'rgba(255,255,255,0.52)', fontWeight: 600 }}>H {weather.high}° L {weather.low}°</span>
                       </div>
                     </div>
 
-                    {/* Bottom-Right: Real-Time Telemetry Sparklines */}
                     <div
                       style={{
                         backgroundColor: 'rgba(255, 255, 255, 0.06)',
@@ -1388,7 +1327,7 @@ export default function DynamicNotch({
                   </div>
                 )}
 
-                {/* 7. CONTROL CENTER TAB (Exact Match to Sliders + 3x2 Tiles + Power Bar) */}
+                {/* 7. CONTROL CENTER TAB */}
                 {activeTab === 'controls' && (
                   <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
                     <div style={{ display: 'flex', gap: '10px', height: '132px' }}>
@@ -1417,9 +1356,7 @@ export default function DynamicNotch({
                         }
                       />
 
-                      {/* 3x2 Quick Tiles Grid */}
                       <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(2, 1fr)', gap: '8px' }}>
-                        {/* Wi-Fi */}
                         <div
                           className="notch-tile"
                           onClick={() => {
@@ -1445,7 +1382,6 @@ export default function DynamicNotch({
                           </div>
                         </div>
 
-                        {/* Bluetooth */}
                         <div
                           className="notch-tile"
                           onClick={() => {
@@ -1471,7 +1407,6 @@ export default function DynamicNotch({
                           </div>
                         </div>
 
-                        {/* Night Light */}
                         <div
                           className="notch-tile"
                           onClick={() => {
@@ -1497,7 +1432,6 @@ export default function DynamicNotch({
                           </div>
                         </div>
 
-                        {/* Focus */}
                         <div
                           className="notch-tile"
                           onClick={() => {
@@ -1522,7 +1456,7 @@ export default function DynamicNotch({
                             <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.58)' }}>{focusMode ? 'On' : 'Off'}</div>
                           </div>
                         </div>
-                        {/* Mute */}
+
                         <div
                           className="notch-tile"
                           onClick={() => {
@@ -1549,7 +1483,6 @@ export default function DynamicNotch({
                           </div>
                         </div>
 
-                        {/* Battery (Real Live Status) */}
                         <div
                           style={{
                             borderRadius: '16px',
@@ -1575,7 +1508,6 @@ export default function DynamicNotch({
                       </div>
                     </div>
 
-                    {/* 3-Way Segmented Power Plan Bar */}
                     <div
                       style={{
                         height: '34px',
@@ -1620,7 +1552,7 @@ export default function DynamicNotch({
                   </div>
                 )}
 
-                {/* 8. QUICK APPS TAB */}
+                {/* 8. QUICK APPS TAB (Editable Apps in Notch) */}
                 {activeTab === 'apps' && (
                   <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
@@ -1634,12 +1566,12 @@ export default function DynamicNotch({
                           className="notch-tile"
                           onClick={() => onLaunchApp?.({ name: item.name })}
                           style={{
-                            height: '46px',
-                            borderRadius: '14px',
+                            height: '42px',
+                            borderRadius: '13px',
                             backgroundColor: 'rgba(255,255,255,0.08)',
                             border: '1px solid rgba(255,255,255,0.09)',
                             color: '#ffffff',
-                            fontSize: '12.5px',
+                            fontSize: '12px',
                             fontWeight: 700,
                             cursor: 'pointer'
                           }}
@@ -1649,29 +1581,97 @@ export default function DynamicNotch({
                       ))}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
-                      {['VS Code', 'Brave', 'Discord', 'Steam', 'Valorant'].map((appName) => (
-                        <button
-                          key={appName}
-                          className="notch-tile"
-                          onClick={() => {
-                            setIsExpanded(false);
-                            onLaunchApp?.({ name: appName });
-                          }}
-                          style={{
-                            height: '58px',
-                            borderRadius: '14px',
-                            backgroundColor: 'rgba(255,255,255,0.06)',
-                            border: '1px solid rgba(255,255,255,0.08)',
-                            color: '#f2f2f7',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            cursor: 'pointer'
-                          }}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(88px, 1fr))', gap: '8px', overflowY: 'auto', maxHeight: '112px' }}>
+                      {(islandSettings?.apps || [
+                        { id: 'n-code', name: 'VS Code' },
+                        { id: 'n-brave', name: 'Brave' },
+                        { id: 'n-discord', name: 'Discord' },
+                        { id: 'n-steam', name: 'Steam' },
+                        { id: 'n-valorant', name: 'Valorant' }
+                      ]).map((appItem) => (
+                        <div
+                          key={appItem.id || appItem.name}
+                          style={{ position: 'relative' }}
                         >
-                          {appName}
-                        </button>
+                          <button
+                            className="notch-tile"
+                            onClick={() => {
+                              setIsExpanded(false);
+                              onLaunchApp?.({ name: appItem.name, target: appItem.target });
+                            }}
+                            style={{
+                              width: '100%',
+                              height: '52px',
+                              borderRadius: '13px',
+                              backgroundColor: 'rgba(255,255,255,0.06)',
+                              border: '1px solid rgba(255,255,255,0.08)',
+                              color: '#f2f2f7',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              padding: '0 6px',
+                              textAlign: 'center'
+                            }}
+                          >
+                            {appItem.name}
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const current = islandSettings?.apps || [];
+                              onUpdateIsland?.({ apps: current.filter((a) => (a.id || a.name) !== (appItem.id || appItem.name)) });
+                            }}
+                            title="Remove from notch"
+                            style={{
+                              position: 'absolute',
+                              top: '-4px',
+                              right: '-4px',
+                              width: '18px',
+                              height: '18px',
+                              borderRadius: '50%',
+                              backgroundColor: '#ef4444',
+                              color: '#ffffff',
+                              border: 'none',
+                              fontSize: '11px',
+                              fontWeight: 900,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
                       ))}
+
+                      <button
+                        className="notch-tile"
+                        onClick={async () => {
+                          const picked = await window.electronAPI?.selectExecutable?.();
+                          if (picked?.fileName) {
+                            const current = islandSettings?.apps || [];
+                            onUpdateIsland?.({
+                              apps: [...current, { id: `notch-${Date.now()}`, name: picked.fileName, target: picked.filePath }]
+                            });
+                          }
+                        }}
+                        style={{
+                          height: '52px',
+                          borderRadius: '13px',
+                          backgroundColor: 'rgba(255,255,255,0.03)',
+                          border: '1.5px dashed rgba(255,255,255,0.22)',
+                          color: '#ffffff',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        + Add App
+                      </button>
                     </div>
                   </div>
                 )}
@@ -1713,10 +1713,9 @@ export default function DynamicNotch({
                   </div>
                 )}
 
-                {/* 10. CALLS / HEADPHONES TAB (Exact Match to Ready for Calls + Camera Preview) */}
+                {/* 10. CALLS / HEADPHONES TAB */}
                 {activeTab === 'calls' && (
                   <div style={{ display: 'flex', gap: '18px', height: '100%', alignItems: 'center' }}>
-                    {/* Left Column: Big Red Mute Circle OR Live Camera Feed + Red Muted Pill */}
                     <div style={{ width: '176px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', flexShrink: 0 }}>
                       {isCameraOn ? (
                         <>
@@ -1786,7 +1785,6 @@ export default function DynamicNotch({
                       )}
                     </div>
 
-                    {/* Right Column: Ready for calls + Speaker/Mic Test Rows + Camera Button */}
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: '100%' }}>
                       <div>
                         <div style={{ fontSize: '17px', fontWeight: 700, color: '#ffffff', lineHeight: 1.2 }}>Ready for calls</div>
@@ -1796,7 +1794,6 @@ export default function DynamicNotch({
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {/* Speaker Selector + Animated Blue Fill + Test Button */}
                         <div
                           style={{
                             height: '38px',
@@ -1840,7 +1837,6 @@ export default function DynamicNotch({
                           </button>
                         </div>
 
-                        {/* Mic Selector + Live RMS Meter + Test Button */}
                         <div
                           style={{
                             height: '38px',
@@ -1884,7 +1880,6 @@ export default function DynamicNotch({
                           </button>
                         </div>
 
-                        {/* Check Camera / Camera On Pill */}
                         <button
                           className="notch-tile"
                           onClick={() => setIsCameraOn((c) => !c)}
