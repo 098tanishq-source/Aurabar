@@ -75,6 +75,8 @@ The sketch lives in `firmware/aurabar_controller.ino` using the `arduino-pico` c
 | **Macro Switches** | SW1 / SW2 / SW3 | `GP5` / `GP6` / `GP7` |
 
 To flash: hold `BOOT` on the RP2040-Zero while plugging in via USB-C, then drop `firmware/firmware.uf2` onto the mass-storage drive. You can also test the firmware virtually in Wokwi using `firmware/diagram.json`.
+- **PCB Source:** Designed in **tscircuit** (`hardware/aurabar_circuit.tsx`) and exported to KiCad (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) + manufacturing Gerbers (`hardware/aurabar_gerbers.zip`). *(No `.kicad_prl` file is included since the board was generated via tscircuit rather than KiCad's desktop editor.)*
+- **CAD Source:** Designed in **Replicad** (`cad/aurabar_enclosure.js`) and exported to `.step` and `.stl` solids in `cad/`.
 
 ---
 
