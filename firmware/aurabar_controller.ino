@@ -5,7 +5,7 @@
 #include <Keyboard.h>
 
 // ============================================================================
-// HARDWARE PIN DEFINITIONS (Waveshare RP2040-Zero)
+// Hardware Pins (Waveshare RP2040-Zero)
 // ============================================================================
 #define OLED_SDA_PIN        0
 #define OLED_SCL_PIN        1
@@ -18,7 +18,7 @@
 #define KEY_2_PIN           6   // Next Track
 #define KEY_3_PIN           7   // Previous Track
 
-// Standard USB HID Consumer Control Usage Codes (Universal Hex Values)
+// USB HID Consumer Control Usage Codes
 #define HID_VOL_UP          0x00E9
 #define HID_VOL_DOWN        0x00EA
 #define HID_MUTE            0x00E2
@@ -27,17 +27,17 @@
 #define HID_PREV_TRACK      0x00B6
 
 // ============================================================================
-// DISPLAY CONFIGURATION
+// Display Setup (0.96 inch SSD1306 is 128x64)
 // ============================================================================
 #define SCREEN_WIDTH        128
-#define SCREEN_HEIGHT       32
+#define SCREEN_HEIGHT       64
 #define OLED_RESET          -1
 #define OLED_I2C_ADDR       0x3C
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ============================================================================
-// QUADRATURE ENCODER STATE TABLE
+// Rotary Encoder State Table
 // ============================================================================
 const int8_t ENC_STATES[] = {
    0, -1,  1,  0,
@@ -50,7 +50,7 @@ uint8_t encPrevNextCode = 0;
 int8_t  encStore        = 0;
 
 // ============================================================================
-// NON-BLOCKING BUTTON DEBOUNCE ENGINE
+// Switch Configuration & Debounce State
 // ============================================================================
 struct MacroButton {
   uint8_t  pin;
@@ -70,19 +70,20 @@ MacroButton buttons[] = {
   { KEY_3_PIN,  HID_PREV_TRACK, "PREV", HIGH, HIGH, 0 }
 };
 
-constexpr size_t NUM_BUTTONS = sizeof(buttons) / sizeof(buttons);
+// Fixed element count calculation (evaluates to 4 buttons instead of 1)
+constexpr size_t NUM_BUTTONS = sizeof(buttons) / sizeof(buttons[0]);
 
 // ============================================================================
-// UI & TELEMETRY STATE
+// UI & Refresh State
 // ============================================================================
-bool     uiNeedsRedraw       = true;
-uint32_t lastOledRefreshMs   = 0;
-uint32_t lastActionTimeMs    = 0;
-const char* activeActionText = nullptr;
-bool     isMutedVisual       = false;
+bool        uiNeedsRedraw       = true;
+uint32_t    lastOledRefreshMs   = 0;
+uint32_t    lastActionTimeMs    = 0;
+const char* activeActionText    = nullptr;
+bool        isMutedVisual       = false;
 
 // ============================================================================
-// FUNCTION PROTOTYPES
+// Prototypes
 // ============================================================================
 void sendConsumerKey(uint16_t usageCode);
 void pollEncoder();
@@ -92,7 +93,7 @@ void drawMonitorIcon(int16_t x, int16_t y);
 void drawSignalBars(int16_t x, int16_t y, uint8_t level);
 
 // ============================================================================
-// SETUP
+// Setup
 // ============================================================================
 void setup() {
   Keyboard.begin();
@@ -109,7 +110,7 @@ void setup() {
   Wire.setSDA(OLED_SDA_PIN);
   Wire.setSCL(OLED_SCL_PIN);
   Wire.begin();
-  Wire.setClock(400000);
+  Wire.setClock(400000); // 400kHz fast mode prevents loop blocking
 
   if (display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
     display.clearDisplay();
@@ -119,7 +120,7 @@ void setup() {
 }
 
 // ============================================================================
-// MAIN LOOP
+// Main Loop
 // ============================================================================
 void loop() {
   pollEncoder();
@@ -127,11 +128,13 @@ void loop() {
 
   uint32_t now = millis();
 
+  // Reset badge back to default after 900ms
   if (activeActionText != nullptr && (now - lastActionTimeMs > 900)) {
     activeActionText = nullptr;
     uiNeedsRedraw = true;
   }
 
+  // Refresh display at ~25fps only when dirty
   if (uiNeedsRedraw && (now - lastOledRefreshMs >= 40)) {
     renderAuraBarUI();
     lastOledRefreshMs = now;
@@ -140,7 +143,7 @@ void loop() {
 }
 
 // ============================================================================
-// QUADRATURE ENCODER POLLING
+// Quadrature Encoder Polling
 // ============================================================================
 void pollEncoder() {
   encPrevNextCode <<= 2;
@@ -172,7 +175,7 @@ void pollEncoder() {
 }
 
 // ============================================================================
-// NON-BLOCKING SWITCH POLLING
+// Button Polling & Debounce
 // ============================================================================
 void pollButtons() {
   uint32_t now = millis();
@@ -209,16 +212,16 @@ void pollButtons() {
 }
 
 // ============================================================================
-// USB HID REPORT DISPATCHER
+// USB Media Key Dispatcher
 // ============================================================================
 void sendConsumerKey(uint16_t usageCode) {
   Keyboard.consumerPress(usageCode);
-  delayMicroseconds(500);
+  delay(5); // brief hold to ensure host OS registers the HID event
   Keyboard.consumerRelease();
 }
 
 // ============================================================================
-// AURABAR OLED GRAPHICS RENDERER
+// OLED UI Renderer
 // ============================================================================
 void renderAuraBarUI() {
   display.clearDisplay();
