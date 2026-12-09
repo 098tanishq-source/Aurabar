@@ -1,8 +1,8 @@
 # AuraBar
 
-basically what happens when you smash a mac touch bar and a stream deck together for windows because propping your phone under your monitor looks ugly as hell and standard stream decks are overpriced button grids with zero screen space.
+basically what happens when you smash a mac/normal touch bar and a stream deck together for windows because propping your phone under your monitor looks ugly as hell and standard stream decks are overpriced button grids with zero screen space.
 
-it sits right under your main monitor so you never have to alt-tab mid-game (valorant/cs2) or while coding just to skip songs, tweak volume, or launch apps.
+it sits right under your main monitor so you never have to alt-tab mid game (valorant/cs2) or while coding just to skip songs, tweak volume, or launch apps.
 
 
 
@@ -23,8 +23,13 @@ we built our entire software around this 8.8" (1920x480) ultrawide display so it
 
 
 
+  
 
-### hardware specs & pinout
+### hardware, CAD & pinout
+
+ **3D Enclosure CAD (Top Shell):** [View Top Shell on Onshape](https://cad.onshape.com/documents/827c1b86f385590fbafd8608/w/819fc2b0f9671e1387875cf0/e/f01971e69e3eba3f9a73102e)
+ **3D Enclosure CAD (Bottom Base):** [View Bottom Base on Onshape](https://cad.onshape.com/documents/dd9faa7e2c4b2ac2ee3dae50/w/7fe2afb370b30c9c72ed064f/e/34d481188ddcd89d72142833)
+
 
 all firmware logic lives in `firmware/aurabar_controller.ino` (tested in wokwi + breadboard).
 
@@ -38,6 +43,14 @@ all firmware logic lives in `firmware/aurabar_controller.ino` (tested in wokwi +
 | **Key 3** | `GP7` | Previous track (`INPUT_PULLUP`) |
 
 case is a custom 15° tilted wedge modeled in replicad code-cad so the display actually points at your eyes instead of catching ceiling light glare.
+
+### Hardware & CAD Previews
+
+![3D Enclosure Model](images/aurabar_3d.png)
+![Full Assembly Render](images/aurabar_assembly.png)
+![Control Pod PCB](images/aurabar_pcb.png)
+![RP2040 Pinout Diagram](images/aurabar_pinout.png)
+![Circuit Schematic](images/aurabar_schematic.png)
 
 
 
