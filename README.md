@@ -1,65 +1,51 @@
 # AuraBar
 
-A low-profile 8.8" ultrawide companion console and tactile control pod that sits under your main monitor. It brings the convenience of a MacBook Touch Bar and the tactile switches of a Stream Deck to a Windows desktop, eliminating the need to alt-tab out of games or code just to control music, launch utilities, or check system load.
+basically what happens when you smash a mac touch bar and a stream deck together for windows because propping your phone under your monitor looks ugly as hell and standard stream decks are overpriced button grids with zero screen space.
 
+it sits right under your main monitor so you never have to alt-tab mid-game (valorant/cs2) or while coding just to skip songs, tweak volume, or launch apps.
 
+---
 
-## Why We Built This
+### why the 8.8" screen and not a cheap oled?
 
-This project is our team's first time participating in a hardware event. We wanted to tackle an approachable, intermediate build that solves an annoying everyday problem and stays permanently on our desk setups.
+the reviewer literally asked why we dont just cut this down to a $2 small oled lol. bro, there are already 500 identical tiny oled macro pads on the internet. a 128x64 screen cant show spotify lyrics, cant run a dual split-screen browser, and cant give you an interactive app launcher.
 
-* **Tablets on desk stands look clunky:** Propping up a tablet or phone under a monitor looks out of place, requires separate charging cables, and cannot interact natively with Windows processes, system volume, or local `.exe` paths.
-* **Stream Decks are too rigid:** Commercial stream decks cost $150+, lock you into proprietary software, and consist of small grid buttons without an ultrawide canvas for full-bleed music playback, live lyrics, or companion split-screens.
-* **Existing desk bars are either overpriced or underpowered:** Standalone USB media bars on the market only handle basic play/pause without app-launching capabilities, while commercial secondary touchbars are either prohibitively expensive or use low-resolution, laggy panels.
-* **Why not just a generic small OLED?** The reviewer asked if this whole build could be cut down to a standard 0.96" OLED. The hobby market is already flooded with identical tiny OLED macropads. A 128×64 monochrome screen cannot show Spotify lyrics, launch PC apps, or provide an interactive touch dock. We built the software specifically around an 8.8" 1920×480 screen to function like an in-car infotainment display dedicated to your desktop.
+we built our entire software around this 8.8" (1920x480) ultrawide display so it acts like a real car infotainment screen right on your desk. the tiny 0.96" oled is only on our side control pod for immediate volume % and mute feedback.
 
+---
 
-## Core Features
+### what it actually does
 
-* **Infotainment-Style Music HUD:** Reads audio metadata directly from Windows System Media Transport Controls (SMTC). Displays live track titles, artists, album art, and progress bars without requiring Spotify API keys, web logins, or expiring OAuth tokens.
-* **Smart Target Screen Routing:** Built-in App Manager lets you configure where shortcuts launch:
-* `[On AuraBar]`: Keeps utilities, music players, and chat windows running directly on the ultrawide deck.
-* `[Main Screen]`: Launches heavy games and workflows (Valorant, Steam, VS Code) straight to your primary monitor without disturbing your companion dashboard.
+* **music hud without login bs:** tried loading spotify web player inside electron webviews earlier and got wrecked by google 403 blocks and widevine drm errors. scrapped that dead end completely. now aurabar hooks directly into windows smtc. if music is playing on your pc, aurabar grabs track names, artist, and timeline straight from the os. zero logins, zero token expirations.
+* **smart target screen routing:** dock lets you pick where apps launch. companion utilities & chat open right on aurabar, while heavy games (valorant, steam) and vs code launch straight to your main laptop monitor so your hud stays clean.
+* **tactile control pod:** waveshare rp2040-zero wired to an ec11 rotary encoder and 3 cherry mx switches. sends native usb hid media keys (vol up/down, mute, prev, play/pause, next) directly to windows. zero electron lag.
+* **live pc telemetry:** cpu load, clock speed, and ram usage sliding cards pulled straight from node child processes.
 
+---
 
-* **Tactile Media Control Pod:** Powered by an RP2040-Zero running native USB HID firmware. Rotating the EC11 knob adjusts Windows master volume, pressing the knob toggles mute, and the 3 mechanical switches send global media keypresses that work even while gaming in full screen.
-* **15° Angled Wedge Chassis:** Angled face tilts the screen directly toward your eye line from a standard seated desk position, avoiding reflections from overhead room lights.
+### hardware specs & pinout
 
+all firmware logic lives in `firmware/aurabar_controller.ino` (tested in wokwi + breadboard).
 
+| Part | Pin (RP2040-Zero) | What it does |
+| :--- | :--- | :--- |
+| **OLED Display** | `GP0` (SDA) / `GP1` (SCL) | Hardware volume % & status feedback |
+| **EC11 Knob (A/B)** | `GP2` / `GP3` | Volume up / down |
+| **EC11 Push** | `GP4` | Mute toggle (`INPUT_PULLUP`) |
+| **Key 1** | `GP5` | Play / Pause (`INPUT_PULLUP`) |
+| **Key 2** | `GP6` | Next track (`INPUT_PULLUP`) |
+| **Key 3** | `GP7` | Previous track (`INPUT_PULLUP`) |
 
-## Hardware Pinout (RP2040-Zero)
+case is a custom 15° tilted wedge modeled in replicad code-cad so the display actually points at your eyes instead of catching ceiling light glare.
 
-The firmware is located in `firmware/aurabar_controller.ino` and uses the `arduino-pico` core.
+---
 
-| Component | Signal | RP2040 Pin | Function |
-| --- | --- | --- | --- |
-| **EC11 Rotary Encoder** | Channel A / B | `GP2` / `GP3` | Quadrature volume up / down |
-| **EC11 Push Switch** | Switch | `GP4` | Master mute toggle (`INPUT_PULLUP`) |
-| **Cherry MX Key 1** | Switch | `GP5` | Media Play / Pause (`INPUT_PULLUP`) |
-| **Cherry MX Key 2** | Switch | `GP6` | Next Track (`INPUT_PULLUP`) |
-| **Cherry MX Key 3** | Switch | `GP7` | Previous Track (`INPUT_PULLUP`) |
+### status: what works & what we need funding for
 
-*Firmware logic can be tested in simulation using `firmware/diagram.json` in Wokwi.*
+* **working right now:** the entire electron + react dashboard (1920x480), windows smtc media engine, touch wallpaper engine, app launcher routing, and native rp2040 usb hid firmware.
+* **why we need the grant:** we already tested circuit pinouts in wokwi and breadboarded the switches, but we are broke high schoolers who need the cash to order the physical 8.8" waveshare panel, print the 3d chassis in pla, and fab the 88x46mm custom pcbs at jlcpcb.
 
-
-
-## Project Status
-
-**Working Right Now:**
-
-* [x] Fullscreen borderless Electron dashboard running at 1920×480 with Windows DPI scaling compensation.
-* [x] Windows SMTC media integration (reading live track names, play/pause state, and timeline scrub).
-* [x] App manager with target screen routing (AuraBar vs. primary monitor).
-* [x] Non-blocking rotary encoder and mechanical switch debounce engine sending native USB HID media keys.
-* [x] 3D-printable 15° angled wedge chassis CAD files (`cad/`) and custom 88×46 mm control pod PCB layout (`hardware/`).
-
-**In Progress / Grant Roadmap:**
-
-* [ ] Ordering final hardware components (Waveshare 8.8" display, PCB fabrication at JLCPCB).
-* [ ] 3D printing the final enclosure parts in PLA with M2.5 heat-set brass threaded inserts.
-* [ ] YouTube Music queue scraping bridge (Windows SMTC exposes current tracks, but requires an extension bridge for upcoming queue data).
-
-
+---
 
 ## Repository Structure
 
@@ -72,27 +58,3 @@ aurabar-dashboard/
 ├── electron.cjs  # Electron main process (SMTC bridge, child process monitors)
 ├── preload.cjs   # IPC bridge between Electron and React
 └── BOM.csv       # Bill of materials and cost breakdown ($112.50 total)
-
-```
-
-
-
-## Setup & Running Locally
-
-Requires **Node 18+** on **Windows 10/11**:
-
-```bash
-git clone https://github.com/098tanishq-source/Aurabar.git
-cd Aurabar
-npm install
-npm start
-
-```
-
-*Note: `npm run dev` starts the Vite dev server for browser UI styling. Running `npm start` launches the full Electron container required for Windows media integration and system telemetry.*
-
-
-
-## License
-
-MIT
