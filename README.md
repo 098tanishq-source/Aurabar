@@ -70,21 +70,15 @@ The display connects directly to the host PC over HDMI and USB. The RP2040-Zero 
 Requires **Node 18+** on **Windows 10/11**:
 
 ```bash
-# Clone and enter repo
+
+# Clone the repository
 git clone [https://github.com/098tanishq-source/Aurabar.git](https://github.com/098tanishq-source/Aurabar.git)
-cd Aurabar
+
+# Navigate into the dashboard directory
+cd Aurabar/aurabar-dashboard
 
 # Install dependencies
 npm install
 
-# Start Electron dashboard
+# Launch the Electron app
 npm start
-```
-
-*Note: `npm run dev` starts only the Vite web dev server in your browser for UI styling, but hardware stats and the media bridge require the full Electron container (`npm start`).*
-
----
-
-## License
-
-MIT. See [LICENSE](./LICENSE) for details.
