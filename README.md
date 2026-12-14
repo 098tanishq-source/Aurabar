@@ -1,3 +1,4 @@
+@'
 # AuraBar
 
 AuraBar is a desktop media console and macro deck combining a universal 5-inch (`800×480`) HDMI capacitive touchscreen with 5 mechanical media keys and a push-button EC11 rotary encoder driven by a Waveshare RP2040-Zero.
@@ -44,26 +45,13 @@ The display connects directly to the host PC over HDMI and USB. The RP2040-Zero 
 | `EC11 DT (B)` | Rotary Phase B | `GP6` | `GND` |
 | `EC11 SW` | Encoder Press Mute | `GP7` | `GND` |
 
-## Repository Structure
-
-    Aurabar/
-    ├── cad/
-    │   ├── AuraBar-Enclosure.step     # 2-part Onshape STEP assembly
-    │   ├── AuraBar-Body.stl           # Main 10° angled housing (Part 1)
-    │   └── AuraBar-Bottom-Cover.stl   # 2 mm bottom cover plate (Part 2)
-    ├── pcb/                           # KiCad / EasyEDA source files + gerbers.zip
-    ├── firmware/                      # RP2040-Zero USB HID firmware
-    ├── software/                      # Electron companion app
-    ├── docs/                          # Enclosure, schematic, and PCB screenshots
-    ├── BOM.csv                        # Bill of Materials
-    └── README.md
-
 ## Build & Setup
 
 1. **Print Enclosure:** Print `cad/AuraBar-Body.stl` and `cad/AuraBar-Bottom-Cover.stl` in PLA at `0.2 mm` layer height (`15–20%` infill).
 2. **Assemble Controls:** Snap the 5 MX switches into the front `14 × 14 mm` cutouts, fasten the EC11 encoder in the `7.2 mm` bore, and solder them to the PCB / RP2040-Zero (`GP0`–`GP7` and `GND`).
 3. **Mount Display & Route Cables:** Seat the 5-inch HDMI touch panel behind the `112 × 68 mm` bezel, route the HDMI and display USB cables through the `35 × 12 mm` rear slot, route the RP2040-Zero USB-C cable through the `14 × 8 mm` rear slot, and close the bottom plate.
 4. **Flash Firmware & Launch UI:** Flash the HID firmware from `firmware/` onto the RP2040-Zero and run the companion app from `software/`.
+
 
 ## Running the App
 
