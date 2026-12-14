@@ -3,35 +3,80 @@
 @tailwind utilities;
 
 :root {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', Consolas, ui-monospace, monospace;
+
+  --aura-bg: #07080c;
+  --aura-surface: rgba(20, 21, 28, 0.86);
+  --aura-surface-strong: rgba(14, 15, 20, 0.96);
+  --aura-surface-soft: rgba(255, 255, 255, 0.065);
+  --aura-surface-hover: rgba(255, 255, 255, 0.13);
+  --aura-text: #f5f5f7;
+  --aura-text-muted: rgba(245, 245, 247, 0.64);
+  --aura-text-inverse: #121318;
+  --aura-border: rgba(255, 255, 255, 0.08);
+  --aura-border-strong: rgba(255, 255, 255, 0.16);
+
   --aura-accent: #f47292;
-  --aura-radius: 28px;
-  --aura-blur: 30px;
-  --aura-border: rgba(255, 255, 255, 0.24);
-  --aura-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
-  --aura-glass-highlight: rgba(255, 255, 255, 0.42);
+  --aura-accent-rgb: 244, 114, 146;
+  --aura-accent-glow: rgba(244, 114, 146, 0.28);
+  --aura-positive: #30d158;
+  --aura-info: #38bdf8;
+  --aura-warn: #f59e0b;
+  --aura-danger: #f04438;
+  --aura-spotify: #1ed760;
+  --aura-ytm: #ff2d46;
+  --aura-pill-light: #efeee8;
+
+  --aura-radius: 22px;
+  --aura-radius-sm: 12px;
+  --aura-blur: 22px;
+  --aura-notch-opacity: 0.94;
+  --aura-notch-blur: 26px;
+  --aura-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
 }
 
 body.aura-oled {
-  --aura-border: rgba(255, 255, 255, 0.38);
-  --aura-shadow: 0 14px 36px rgba(0, 0, 0, 0.94);
-  --aura-glass-highlight: rgba(255, 255, 255, 0.52);
+  --aura-bg: #000000;
+  --aura-surface: rgba(6, 6, 8, 0.95);
+  --aura-border: rgba(255, 255, 255, 0.14);
+  --aura-border-strong: rgba(255, 255, 255, 0.24);
+  --aura-shadow: 0 12px 32px rgba(0, 0, 0, 0.92);
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  overflow-x: clip;
+  overflow-y: hidden;
+  background-color: var(--aura-bg);
+  color: var(--aura-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-user-select: none;
 }
 
-html, body, #root {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background-color: #050608;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', sans-serif;
-  -webkit-font-smoothing: antialiased;
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:where(button, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--aura-accent);
+  outline-offset: 2px;
 }
 
 .aura-no-drag,
@@ -41,8 +86,8 @@ html, body, #root {
 }
 
 .aura-scroll::-webkit-scrollbar {
-  height: 5px;
-  width: 5px;
+  width: 4px;
+  height: 4px;
 }
 
 .aura-scroll::-webkit-scrollbar-track {
@@ -50,36 +95,300 @@ html, body, #root {
 }
 
 .aura-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--aura-border-strong);
   border-radius: 999px;
 }
 
-.aura-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.35);
+/* Shared Primitives — surface contrast over hard borders */
+.aura-card {
+  background-color: var(--aura-surface-soft);
+  border: 1px solid var(--aura-border);
+  border-radius: 14px;
 }
 
-input[type="range"].aura-slider {
+.aura-btn {
+  border: 1px solid transparent;
+  border-radius: var(--aura-radius-sm);
+  background-color: var(--aura-surface-soft);
+  color: var(--aura-text);
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease;
+  touch-action: manipulation;
+}
+
+.aura-btn:hover {
+  background-color: var(--aura-surface-hover);
+}
+
+.aura-btn:active {
+  transform: scale(0.94);
+}
+
+.aura-btn-primary {
+  border: none;
+  border-radius: 999px;
+  background-color: var(--aura-pill-light);
+  color: var(--aura-text-inverse);
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+  touch-action: manipulation;
+}
+
+.aura-btn-primary:hover {
+  opacity: 0.92;
+}
+
+.aura-btn-primary:active {
+  transform: scale(0.93);
+}
+
+.aura-slider {
   -webkit-appearance: none;
   appearance: none;
   height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  outline: none;
+  background: var(--aura-border-strong);
   cursor: pointer;
 }
 
-input[type="range"].aura-slider::-webkit-slider-thumb {
+.aura-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #f5f5f0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
-  cursor: pointer;
+  background: var(--aura-pill-light);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
   transition: transform 0.12s ease;
 }
 
-input[type="range"].aura-slider::-webkit-slider-thumb:active {
-  transform: scale(1.18);
+.aura-slider::-webkit-slider-thumb:active {
+  transform: scale(1.15);
+}
+
+/* MediaDeck Console */
+@keyframes deckSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes deckWavePulse {
+  0%, 100% { transform: scaleY(0.76); }
+  50% { transform: scaleY(1.14); }
+}
+
+.aura-deck {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background-color: var(--aura-bg);
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
+  overflow: hidden;
+}
+
+.aura-deck-ambient {
+  position: absolute;
+  inset: -40px;
+  width: calc(100% + 80px);
+  height: calc(100% + 80px);
+  object-fit: cover;
+  filter: blur(54px) saturate(185%) brightness(0.42);
+  opacity: 0.85;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.45s ease;
+}
+
+.aura-deck-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 26% 45%,
+    rgba(var(--deck-rgb, 244, 114, 146), 0.22) 0%,
+    rgba(7, 8, 12, 0.72) 56%,
+    rgba(7, 8, 12, 0.94) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.aura-deck-left {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 22px 18px;
+  min-width: 0;
+}
+
+.aura-deck-right {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 16px 16px;
+  min-width: 0;
+  min-height: 0;
+  background-color: rgba(10, 11, 16, 0.56);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-left: 1px solid var(--aura-border);
+}
+
+.aura-deck-cover-wrap {
+  position: relative;
+  width: clamp(104px, 27vh, 144px);
+  height: clamp(104px, 27vh, 144px);
+  flex-shrink: 0;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+.aura-deck-vinyl {
+  position: absolute;
+  top: 7%;
+  right: -18px;
+  width: 86%;
+  height: 86%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--aura-bg) 18%, rgba(255, 255, 255, 0.12) 20%, #14151c 23%, #090a0e 58%, rgba(255, 255, 255, 0.08) 60%, #101118 100%);
+  transform: translateX(-18px);
+  opacity: 0;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+  pointer-events: none;
+}
+
+.aura-deck-vinyl.is-playing {
+  transform: translateX(0);
+  opacity: 1;
+  animation: deckSpin 9s linear infinite;
+}
+
+.aura-deck-cover {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  background-color: var(--aura-surface);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.58);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aura-deck-cover-wrap:active .aura-deck-cover {
+  transform: scale(0.96);
+}
+
+.aura-deck-title {
+  font-size: clamp(19px, 2.7vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  overflow-wrap: break-word;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.aura-waveform {
+  position: relative;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.aura-waveform-bar {
+  flex: 1;
+  max-width: 4px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.2);
+  transition: background-color 0.12s ease, transform 0.14s ease;
+}
+
+.aura-waveform-bar.is-filled {
+  background-color: rgb(var(--deck-rgb, 244, 114, 146));
+}
+
+.aura-waveform-bar.is-live {
+  animation: deckWavePulse 0.9s ease-in-out infinite;
+}
+
+.aura-segmented {
+  display: inline-flex;
+  background-color: rgba(255, 255, 255, 0.06);
+  border-radius: 11px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.aura-segmented button {
+  border: none;
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  background: transparent;
+  color: var(--aura-text-muted);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.aura-segmented button[aria-selected='true'] {
+  background-color: var(--aura-pill-light);
+  color: var(--aura-text-inverse);
+  font-weight: 700;
+}
+
+.aura-deck-row {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  padding: 8px 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background-color 0.14s ease, transform 0.12s ease;
+}
+
+.aura-deck-row:last-child {
+  border-bottom: none;
+}
+
+.aura-deck-row:hover {
+  background-color: var(--aura-surface-soft);
+}
+
+.aura-deck-row:active {
+  transform: scale(0.98);
+}
+
+.aura-deck-row.is-selected {
+  background-color: rgba(var(--deck-rgb, 244, 114, 146), 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

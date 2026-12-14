@@ -33,6 +33,16 @@ namespace AuraBar.MediaBridge
         private static readonly object _syncLock = new();
         private static string _lastEmittedJson = string.Empty;
 
+        private static bool IsSpotifySession(string appId) =>
+            appId.Contains("Spotify", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsBrowserSession(string appId) =>
+            appId.Contains("Brave", StringComparison.OrdinalIgnoreCase) ||
+            appId.Contains("Chrome", StringComparison.OrdinalIgnoreCase) ||
+            appId.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
+            appId.Contains("Edge", StringComparison.OrdinalIgnoreCase) ||
+            appId.Contains("Firefox", StringComparison.OrdinalIgnoreCase);
+
         public static async Task Main(string[] args)
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -60,12 +70,7 @@ namespace AuraBar.MediaBridge
             {
                 line = line.Trim();
                 if (string.IsNullOrEmpty(line)) continue;
-
-                if (line.Equals("exit", StringComparison.OrdinalIgnoreCase))
-                {
-                    break;
-                }
-
+                if (line.Equals("exit", StringComparison.OrdinalIgnoreCase)) break;
                 await HandleCommandAsync(line);
             }
 
@@ -81,7 +86,6 @@ namespace AuraBar.MediaBridge
                 var sessions = _manager.GetSessions();
                 GlobalSystemMediaTransportControlsSession? selected = null;
 
-                // Priority 1: Whichever session is actively Playing right now (Brave/YT Music, Spotify, Edge, etc.)
                 foreach (var session in sessions)
                 {
                     try
@@ -96,7 +100,6 @@ namespace AuraBar.MediaBridge
                     catch { }
                 }
 
-                // Priority 2: Windows current session, then first available
                 selected ??= _manager.GetCurrentSession();
                 selected ??= sessions.FirstOrDefault();
 
@@ -123,20 +126,14 @@ namespace AuraBar.MediaBridge
             _ = EmitCurrentSnapshotAsync();
         }
 
-        private static void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
-        {
+        private static void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args) =>
             _ = EmitCurrentSnapshotAsync();
-        }
 
-        private static void OnPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
-        {
+        private static void OnPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args) =>
             RefreshActiveSession();
-        }
 
-        private static void OnTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
-        {
+        private static void OnTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args) =>
             _ = EmitCurrentSnapshotAsync();
-        }
 
         private static async Task PeriodicTimelineWorker(CancellationToken token)
         {
@@ -152,6 +149,30 @@ namespace AuraBar.MediaBridge
             }
         }
 
+        private static (bool spotifyPlaying, bool ytmusicPlaying) GetPerSourcePlayback()
+        {
+            bool spotify = false;
+            bool ytmusic = false;
+
+            if (_manager == null) return (false, false);
+
+            foreach (var s in _manager.GetSessions())
+            {
+                try
+                {
+                    var info = s.GetPlaybackInfo();
+                    if (info?.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) continue;
+
+                    string id = s.SourceAppUserModelId ?? "";
+                    if (IsSpotifySession(id)) spotify = true;
+                    else if (IsBrowserSession(id)) ytmusic = true;
+                }
+                catch { }
+            }
+
+            return (spotify, ytmusic);
+        }
+
         private static async Task EmitCurrentSnapshotAsync()
         {
             GlobalSystemMediaTransportControlsSession? session;
@@ -159,6 +180,8 @@ namespace AuraBar.MediaBridge
             {
                 session = _activeSession;
             }
+
+            var (spotifyPlaying, ytmusicPlaying) = GetPerSourcePlayback();
 
             if (session == null)
             {
@@ -168,6 +191,8 @@ namespace AuraBar.MediaBridge
                     artist = "",
                     album = "",
                     isPlaying = false,
+                    spotifyPlaying = false,
+                    ytmusicPlaying = false,
                     position = 0,
                     duration = 0,
                     appId = "",
@@ -194,8 +219,7 @@ namespace AuraBar.MediaBridge
 
                     if (isPlaying && timeline.LastUpdatedTime != default)
                     {
-                        var elapsed = DateTimeOffset.UtcNow - timeline.LastUpdatedTime;
-                        currentPos += elapsed;
+                        currentPos += DateTimeOffset.UtcNow - timeline.LastUpdatedTime;
                     }
 
                     positionSec = (int)Math.Max(0, currentPos.TotalSeconds);
@@ -220,30 +244,20 @@ namespace AuraBar.MediaBridge
                 }
 
                 string appId = session.SourceAppUserModelId ?? "";
-                string source = "other";
-                if (appId.Contains("Spotify", StringComparison.OrdinalIgnoreCase))
-                {
-                    source = "spotify";
-                }
-                else if (appId.Contains("Brave", StringComparison.OrdinalIgnoreCase) ||
-                         appId.Contains("Chrome", StringComparison.OrdinalIgnoreCase) ||
-                         appId.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
-                         appId.Contains("Edge", StringComparison.OrdinalIgnoreCase) ||
-                         appId.Contains("Firefox", StringComparison.OrdinalIgnoreCase))
-                {
-                    source = "ytmusic";
-                }
+                string source = IsSpotifySession(appId) ? "spotify" : IsBrowserSession(appId) ? "ytmusic" : "other";
 
                 EmitJson(new
                 {
                     title = mediaProps?.Title ?? "",
                     artist = mediaProps?.Artist ?? "",
                     album = mediaProps?.AlbumTitle ?? "",
-                    isPlaying = isPlaying,
+                    isPlaying,
+                    spotifyPlaying,
+                    ytmusicPlaying,
                     position = positionSec,
                     duration = durationSec,
-                    appId = appId,
-                    source = source,
+                    appId,
+                    source,
                     thumbnailBase64 = thumbBase64
                 });
             }
@@ -267,50 +281,25 @@ namespace AuraBar.MediaBridge
                     command.Equals("play", StringComparison.OrdinalIgnoreCase) ||
                     command.Equals("pause", StringComparison.OrdinalIgnoreCase))
                 {
-                    bool executed = false;
-                    if (session != null)
-                    {
-                        executed = await session.TryTogglePlayPauseAsync();
-                    }
-                    if (!executed)
-                    {
-                        SendMediaKey(VK_MEDIA_PLAY_PAUSE);
-                    }
+                    bool executed = session != null && await session.TryTogglePlayPauseAsync();
+                    if (!executed) SendMediaKey(VK_MEDIA_PLAY_PAUSE);
                 }
                 else if (command.Equals("next", StringComparison.OrdinalIgnoreCase))
                 {
-                    bool executed = false;
-                    if (session != null)
-                    {
-                        executed = await session.TrySkipNextAsync();
-                    }
-                    if (!executed)
-                    {
-                        SendMediaKey(VK_MEDIA_NEXT_TRACK);
-                    }
+                    bool executed = session != null && await session.TrySkipNextAsync();
+                    if (!executed) SendMediaKey(VK_MEDIA_NEXT_TRACK);
                 }
                 else if (command.Equals("prev", StringComparison.OrdinalIgnoreCase))
                 {
-                    bool executed = false;
-                    if (session != null)
-                    {
-                        executed = await session.TrySkipPreviousAsync();
-                    }
-                    if (!executed)
-                    {
-                        SendMediaKey(VK_MEDIA_PREV_TRACK);
-                    }
+                    bool executed = session != null && await session.TrySkipPreviousAsync();
+                    if (!executed) SendMediaKey(VK_MEDIA_PREV_TRACK);
                 }
                 else if (command.StartsWith("seek:", StringComparison.OrdinalIgnoreCase))
                 {
                     var param = command.Substring(5).Trim();
-                    if (double.TryParse(param, NumberStyles.Any, CultureInfo.InvariantCulture, out double sec))
+                    if (double.TryParse(param, NumberStyles.Any, CultureInfo.InvariantCulture, out double sec) && session != null)
                     {
-                        if (session != null)
-                        {
-                            long ticks = (long)(sec * 10_000_000.0);
-                            await session.TryChangePlaybackPositionAsync(ticks);
-                        }
+                        await session.TryChangePlaybackPositionAsync((long)(sec * 10_000_000.0));
                     }
                 }
             }

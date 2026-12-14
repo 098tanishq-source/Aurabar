@@ -1,84 +1,69 @@
 # AuraBar
 
-A thin touchscreen that sits under my monitor and holds the stuff I'm always alt-tabbing for: music, app shortcuts, and a quick look at what my PC is doing. Next to the screen is a small control pod with a volume knob and three keys.
+AuraBar is a desktop media console and macro deck combining a universal 5-inch (`800×480`) HDMI capacitive touchscreen with 5 mechanical media keys and a push-button EC11 rotary encoder driven by a Waveshare RP2040-Zero.
 
-I built it because my main monitor is always full, and I got tired of switching windows just to skip a song or turn the volume down.
+## Overview
 
----
+AuraBar puts dedicated touch widgets and physical media controls below a primary monitor so track skipping, volume adjustment, muting, and app shortcuts work without alt-tabbing out of full-screen apps or games.
 
-## What It Is
+- **Universal 5-Inch Touch Display:** Compatible with any standard `800×480` HDMI + USB capacitive touch panel (`121 × 78 mm` PCB footprint, `112 × 68 mm` active window) with driver-free OS touch support.
+- **Physical Media Controls:** 5 MX-compatible mechanical keys (`Prev`, `Play/Pause`, `Next`, `Mute`, `Macro`) and a clickable EC11 rotary encoder for volume control.
+- **Companion Desktop App:** Electron interface with a Dynamic Notch Island, Open-Meteo live weather, active-window profiles, and embedded Spotify / YouTube Music views.
+- **Parametric 2-Part Enclosure:** `250 × 90 × 95 mm` angled wedge housing (`10°` front tilt) modeled natively in Onshape with a `2 mm` removable bottom cover plate.
 
-* **The screen:** An 8.8" 1920×480 capacitive touch display (Waveshare). It runs a fullscreen Electron app made with React, Vite, and Tailwind. Windows only for now.
-* **The control pod:** A custom 88×46 mm PCB with a Waveshare RP2040-Zero, an EC11 rotary encoder, three mechanical switches, and a small SSD1306 OLED. It shows up on the PC as a standard USB keyboard and sends media keys.
-* **The case:** A two-part 3D printed enclosure (~340 × 66 × 72 mm) with the screen angled up toward you. STL and STEP solids are in `cad/`.
+## CAD & Design Links
 
----
+- **3D Enclosure (Onshape):** [AuraBar-5inch-Enclosure](https://cad.onshape.com/documents/1f366e112a7fa7ce5d8cfe9a/w/10bc69051749619c642c2fc5/e/c58a28332c409c6cddeef7a7?renderMode=0&uiState=6b202449b8abb379916212ed)
+- **Enclosure Assembly Render:** `docs/enclosure-assembly.png`
+- **PCB Schematic & Layout:** `docs/schematic.png` | `docs/pcb.png`
 
-## What It Does
+## Enclosure Specifications
 
-* **Spotify player:** Shows the current track, artist, and album art with play/pause, next, previous, and a seek bar. It reads what's playing from the Windows media session, so there's nothing to log in to. Album art is fetched via the iTunes search API.
-* **Home screen:** A dock of app shortcuts (Spotify, Valorant, Brave, Discord, VS Code, Steam, OBS, Terminal). Running apps are indicated with active dots. The wallpaper supports touch panning and zooming.
-* **System stats:** Live CPU load, clock speed, and RAM utilization.
-* **Hardware controls:**
-  * **Knob:** Volume up / down
-  * **Knob click:** Mute toggle
-  * **Key 1:** Play / Pause
-  * **Key 2:** Next track
-  * **Key 3:** Previous track
-  * **OLED:** Displays real-time feedback for the active control or keystroke.
-
----
-
-## Current Status
-
-**Working:**
-* Electron desktop app
-* Windows Media Session Spotify player & album art bridge
-* Dock launcher and touch wallpaper
-* CPU and RAM live hardware monitors
-* Firmware USB HID media key implementation
-* Enclosure CAD solids and control pod PCB layout
-
-**Not done yet:**
-* GPU and disk stats are placeholder values (only CPU and RAM are real).
-* The weather widget is static.
-* Dock apps only launch external processes; deeper integrations are in progress.
-* Media control is currently scoped to Spotify sessions.
-* Physical unit is waiting on Hack Club grant funding for component orders.
-
----
-
-## Repo Layout
-
-```text
-aurabar-dashboard/
-├── cad/          # Enclosure CAD generator, STL prints, and STEP solids
-├── firmware/     # RP2040 Arduino sketch, .uf2 build, and Wokwi diagram
-├── hardware/     # Custom control pod PCB (tscircuit TSX, KiCad source, Gerbers)
-├── images/       # Hardware schematics, board layout proofs, and 3D renders
-├── src/          # React frontend (home screen, Spotify player, widgets)
-├── electron.cjs  # Electron main process (Windows media session bridge, stats, serial)
-├── preload.cjs   # Context isolation bridge between Electron and React
-└── BOM.csv       # Bill of materials and cost breakdown
-```
-
----
-
-## Hardware & Pinout
-
-The sketch lives in `firmware/aurabar_controller.ino` using the `arduino-pico` core with Adafruit GFX and SSD1306 libraries.
-
-| Peripheral | Signal | RP2040-Zero Pin |
+| Parameter | Dimension | Notes |
 | :--- | :--- | :--- |
-| **0.96" OLED** | SDA / SCL | `GP0` / `GP1` |
-| **EC11 Encoder** | A / B / Click | `GP2` / `GP3` / `GP4` |
-| **Macro Switches** | SW1 / SW2 / SW3 | `GP5` / `GP6` / `GP7` |
+| Overall Footprint | `250 × 90 × 95 mm` | `2.5 mm` shell wall thickness, `10°` front slope |
+| Display Window | `112 × 68 mm` | Fits universal 5-inch `800×480` capacitive touch screen |
+| Switch Cutouts (×5) | `14 × 14 mm` | Horizontal row spaced `19.05 mm` center-to-center |
+| Rotary Encoder Bore | `7.2 mm` diameter | Panel-mount EC11 shaft hole centered above `SW3` |
+| Rear Display Cable Port | `35 × 12 mm` | Fits HDMI + display USB-C cables side-by-side |
+| Rear Controller Port | `14 × 8 mm` | Fits RP2040-Zero USB-C cable |
+| Bottom Cover Plate | `250 × 95 × 2 mm` | Separate printable base lid (`Part 2`) |
 
-To flash: hold `BOOT` on the RP2040-Zero while plugging in via USB-C, then drop `firmware/firmware.uf2` onto the mass-storage drive. You can also test the firmware virtually in Wokwi using `firmware/diagram.json`.
-- **PCB Source:** Designed in **tscircuit** (`hardware/aurabar_circuit.tsx`) and exported to KiCad (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) + manufacturing Gerbers (`hardware/aurabar_gerbers.zip`). *(No `.kicad_prl` file is included since the board was generated via tscircuit rather than KiCad's desktop editor.)*
-- **CAD Source:** Designed in **Replicad** (`cad/aurabar_enclosure.js`) and exported to `.step` and `.stl` solids in `cad/`.
+## Electronics & Pinout
 
----
+The display connects directly to the host PC over HDMI and USB. The RP2040-Zero runs independently as a USB HID keyboard/media device using internal pull-ups (`INPUT_PULLUP`):
+
+| Control | Action | RP2040-Zero Pin | Ground |
+| :--- | :--- | :--- | :--- |
+| `SW1` | Previous Track | `GP0` | `GND` |
+| `SW2` | Play / Pause | `GP1` | `GND` |
+| `SW3` | Next Track | `GP2` | `GND` |
+| `SW4` | Mute Audio | `GP3` | `GND` |
+| `SW5` | Custom Macro / Layer | `GP4` | `GND` |
+| `EC11 CLK (A)` | Rotary Phase A | `GP5` | `GND` |
+| `EC11 DT (B)` | Rotary Phase B | `GP6` | `GND` |
+| `EC11 SW` | Encoder Press Mute | `GP7` | `GND` |
+
+## Repository Structure
+
+    Aurabar/
+    ├── cad/
+    │   ├── AuraBar-Enclosure.step     # 2-part Onshape STEP assembly
+    │   ├── AuraBar-Body.stl           # Main 10° angled housing (Part 1)
+    │   └── AuraBar-Bottom-Cover.stl   # 2 mm bottom cover plate (Part 2)
+    ├── pcb/                           # KiCad / EasyEDA source files + gerbers.zip
+    ├── firmware/                      # RP2040-Zero USB HID firmware
+    ├── software/                      # Electron companion app
+    ├── docs/                          # Enclosure, schematic, and PCB screenshots
+    ├── BOM.csv                        # Bill of Materials
+    └── README.md
+
+## Build & Setup
+
+1. **Print Enclosure:** Print `cad/AuraBar-Body.stl` and `cad/AuraBar-Bottom-Cover.stl` in PLA at `0.2 mm` layer height (`15–20%` infill).
+2. **Assemble Controls:** Snap the 5 MX switches into the front `14 × 14 mm` cutouts, fasten the EC11 encoder in the `7.2 mm` bore, and solder them to the PCB / RP2040-Zero (`GP0`–`GP7` and `GND`).
+3. **Mount Display & Route Cables:** Seat the 5-inch HDMI touch panel behind the `112 × 68 mm` bezel, route the HDMI and display USB cables through the `35 × 12 mm` rear slot, route the RP2040-Zero USB-C cable through the `14 × 8 mm` rear slot, and close the bottom plate.
+4. **Flash Firmware & Launch UI:** Flash the HID firmware from `firmware/` onto the RP2040-Zero and run the companion app from `software/`.
 
 ## Running the App
 

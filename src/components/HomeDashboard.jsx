@@ -3,11 +3,10 @@ import HomeWidget from './HomeWidgets';
 import SettingsDock from './SettingsDock';
 import { WIDGET_CATALOG, DEFAULT_DOCK_APPS } from '../store/useAuraSettings';
 import useLiveWeather from '../hooks/useLiveWeather';
+import useViewportScale from '../hooks/useViewportScale';
+import { PlayIcon, PauseIcon, RewindIcon, ForwardIcon, SettingsIcon } from './notch/NotchIcons';
 
-const localAssets = import.meta.glob('../assets/*.{jpg,jpeg,png,svg}', {
-  eager: true,
-  import: 'default'
-});
+const localAssets = import.meta.glob('../assets/*.{jpg,jpeg,png,svg}', { eager: true, import: 'default' });
 
 const FALLBACK_ICONS = {
   spotify: 'https://upload.wikimedia.org/wikipedia/commons/1/19/Spotify_logo_without_text.svg',
@@ -20,71 +19,137 @@ const FALLBACK_ICONS = {
   vscode: 'https://upload.wikimedia.org/wikipedia/commons/9/9a/Visual_Studio_Code_1.35_icon.svg'
 };
 
+const CODING_MACROS = [
+  { label: 'git status', action: 'git-status', tone: 'var(--aura-text)' },
+  { label: 'git pull', action: 'git-pull', tone: 'var(--aura-text)' },
+  { label: 'npm run dev', action: 'npm-dev', tone: 'var(--aura-positive)' },
+  { label: 'npm run build', action: 'npm-build', tone: 'var(--aura-accent)' }
+];
+
+function formatNetSpeed(bps) {
+  const n = Number(bps) || 0;
+  if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MB/s`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB/s`;
+  return `${Math.round(n)} B/s`;
+}
+
 function resolveIcon(appKey, searchTerms = []) {
-  for (const p in localAssets) {
-    const lower = p.toLowerCase();
-    for (const term of searchTerms) {
-      if (lower.includes(term.toLowerCase())) return localAssets[p];
-    }
+  for (const path in localAssets) {
+    const lower = path.toLowerCase();
+    if (searchTerms.some((term) => lower.includes(term.toLowerCase()))) return localAssets[path];
   }
   return FALLBACK_ICONS[appKey] || null;
 }
 
 function getDockChrome(dock, oled) {
-  const alpha = Math.min(1, Math.max(0.15, (dock.opacity ?? 84) / 100));
-  const blur = dock.blur ?? 36;
-  const style = dock.style || 'liquid';
+  const alpha = Math.min(1, Math.max(0.2, (dock.opacity ?? 86) / 100));
+  const blur = dock.blur ?? 22;
 
-  if (style === 'minimal') {
+  if (dock.style === 'minimal') {
     return {
       backgroundColor: 'transparent',
       border: '1px solid transparent',
       boxShadow: 'none',
       backdropFilter: 'none',
-      borderRadius: '20px'
+      borderRadius: '16px'
     };
   }
-  if (style === 'oled') {
+  if (dock.style === 'oled' || oled) {
     return {
-      backgroundColor: `rgba(0, 0, 0, ${Math.min(1, alpha + 0.1).toFixed(2)})`,
-      border: oled ? '1px solid rgba(255, 255, 255, 0.38)' : '1px solid rgba(255, 255, 255, 0.15)',
-      boxShadow: '0 20px 54px rgba(0, 0, 0, 0.94)',
+      backgroundColor: `rgba(8, 9, 12, ${Math.min(1, alpha + 0.08).toFixed(2)})`,
+      border: '1px solid var(--aura-border)',
+      boxShadow: '0 10px 28px rgba(0, 0, 0, 0.85)',
       backdropFilter: `blur(${Math.min(16, blur)}px)`,
-      borderRadius: '22px'
-    };
-  }
-  if (style === 'dark') {
-    return {
-      backgroundColor: `rgba(16, 17, 24, ${(0.84 * alpha).toFixed(2)})`,
-      border: '1px solid rgba(255, 255, 255, 0.18)',
-      boxShadow: '0 22px 54px rgba(0, 0, 0, 0.75), inset 0 1px 1px rgba(255,255,255,0.18)',
-      backdropFilter: `blur(${blur}px) saturate(200%)`,
-      borderRadius: '22px'
-    };
-  }
-  if (style === 'floating') {
-    return {
-      backgroundColor: `rgba(255, 255, 255, ${(0.18 * alpha).toFixed(2)})`,
-      border: '1px solid rgba(255, 255, 255, 0.34)',
-      boxShadow: '0 24px 60px rgba(0, 0, 0, 0.7), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.45)',
-      backdropFilter: `blur(${blur}px) saturate(220%)`,
-      borderRadius: '999px'
+      borderRadius: '16px'
     };
   }
   return {
-    backgroundColor: `rgba(255, 255, 255, ${(0.16 * alpha).toFixed(2)})`,
-    border: '1px solid rgba(255, 255, 255, 0.32)',
-    boxShadow: '0 24px 60px rgba(0, 0, 0, 0.7), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.44)',
-    backdropFilter: `blur(${blur}px) saturate(220%)`,
-    borderRadius: '22px'
+    backgroundColor:
+      dock.style === 'dark'
+        ? `rgba(16, 18, 24, ${(0.88 * alpha).toFixed(2)})`
+        : `rgba(20, 22, 30, ${(0.72 * alpha).toFixed(2)})`,
+    border: '1px solid var(--aura-border)',
+    boxShadow: '0 12px 30px rgba(0, 0, 0, 0.52)',
+    backdropFilter: `blur(${blur}px) saturate(170%)`,
+    borderRadius: dock.style === 'floating' ? '999px' : '16px'
   };
 }
 
+function GamingTelemetryHUD({ telemetry, activeProcess }) {
+  const metrics = [
+    { label: 'CPU', value: `${telemetry?.cpu ?? 0}%`, sub: `${telemetry?.cpuTemp ?? 0}°C`, pct: telemetry?.cpu ?? 0, color: 'var(--aura-accent)' },
+    { label: 'GPU', value: `${telemetry?.gpu ?? 0}%`, sub: `${telemetry?.gpuTemp ?? 0}°C`, pct: telemetry?.gpu ?? 0, color: 'var(--aura-info)' },
+    { label: 'RAM', value: `${telemetry?.ramPercent ?? 0}%`, sub: `${telemetry?.ramUsed ?? '0.0'} / ${telemetry?.ramTotal ?? '0.0'} GB`, pct: telemetry?.ramPercent ?? 0, color: 'var(--aura-warn)' },
+    { label: 'Battery', value: `${telemetry?.batteryPercent ?? 100}%`, sub: telemetry?.batteryCharging ? 'Charging' : 'On battery', pct: telemetry?.batteryPercent ?? 100, color: 'var(--aura-positive)' }
+  ];
+
+  return (
+    <div
+      className="aura-no-drag"
+      style={{
+        position: 'absolute',
+        inset: '46px 20px 66px',
+        zIndex: 20,
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        gap: '12px',
+        maxWidth: '720px',
+        margin: '0 auto'
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--aura-text)' }}>
+          Gaming telemetry{activeProcess ? ` (${activeProcess}.exe)` : ''}
+        </span>
+        <span style={{ fontSize: '12px', color: 'var(--aura-text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+          Down {formatNetSpeed(telemetry?.netDownBps)} / Up {formatNetSpeed(telemetry?.netUpBps)}
+        </span>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '10px' }}>
+        {metrics.map((m) => (
+          <div
+            key={m.label}
+            style={{
+              backgroundColor: 'rgba(10, 11, 16, 0.88)',
+              border: '1px solid var(--aura-border)',
+              borderRadius: '14px',
+              padding: '12px 14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px'
+            }}
+          >
+            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--aura-text-muted)' }}>{m.label}</span>
+            <span style={{ fontSize: '26px', fontWeight: 800, lineHeight: 1, fontVariantNumeric: 'tabular-nums', color: 'var(--aura-text)' }}>
+              {m.value}
+            </span>
+            <div style={{ height: '4px', borderRadius: '999px', backgroundColor: 'var(--aura-surface-hover)', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  backgroundColor: m.color,
+                  transformOrigin: 'left center',
+                  transform: `scaleX(${Math.min(100, Math.max(0, m.pct)) / 100})`,
+                  transition: 'transform 0.35s ease'
+                }}
+              />
+            </div>
+            <span style={{ fontSize: '11px', color: 'var(--aura-text-muted)', fontVariantNumeric: 'tabular-nums' }}>{m.sub}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function HomeDashboard({
-  calendarInfo = {},
   telemetry = {},
   media = {},
-  openedApps = [],
+  spotifyPlaying = false,
+  ytMusicPlaying = false,
   store,
   settingsOpen,
   settingsTab,
@@ -95,200 +160,139 @@ export default function HomeDashboard({
   onLaunchApp = () => {}
 }) {
   const { settings } = store;
+  const viewport = useViewportScale();
+  const { weather, refreshWeather } = useLiveWeather();
+
   const [editMode, setEditMode] = useState(false);
   const [selectedWidgetId, setSelectedWidgetId] = useState(null);
   const [draggingId, setDraggingId] = useState(null);
   const [isAdjustWallpaper, setIsAdjustWallpaper] = useState(false);
   const [mousePos, setMousePos] = useState(null);
   const [profileFlyoutOpen, setProfileFlyoutOpen] = useState(false);
-
-  // Active Window & Auto-Detection Context
   const [activeWindow, setActiveWindow] = useState({ process: '', title: '', profile: 'default' });
-
-  useEffect(() => {
-    window.electronAPI?.getActiveWindow?.().then((win) => {
-      if (win?.profile) setActiveWindow(win);
-    });
-    return window.electronAPI?.onActiveWindowContext?.((win) => {
-      if (win?.profile) setActiveWindow(win);
-    });
-  }, []);
-
-  const { weather, refreshWeather } = useLiveWeather();
 
   const stageRef = useRef(null);
   const dockRef = useRef(null);
-  const widgetDragRef = useRef(null);
-  const wallDragRef = useRef(null);
-  const dragRafRef = useRef(null);
-  const pendingDragPosRef = useRef(null);
+  const dragRef = useRef(null);
+
+  useEffect(() => {
+    window.electronAPI?.getActiveWindow?.().then((win) => win?.profile && setActiveWindow(win));
+    return window.electronAPI?.onActiveWindowContext?.((win) => win?.profile && setActiveWindow(win));
+  }, []);
 
   const batterySaver = settings.island.motion === 'saver';
-
-  // Resolved Profile (Manual Lock takes precedence over active window)
   const effectiveProfile = settings.profileLock && settings.profileLock !== 'auto'
     ? settings.profileLock
     : activeWindow.profile;
+  const isGaming = effectiveProfile === 'gaming';
 
   const cycleProfileLock = () => {
-    const list = ['auto', 'coding', 'gaming', 'media', 'default'];
-    const idx = list.indexOf(settings.profileLock || 'auto');
-    const next = list[(idx + 1) % list.length];
+    const order = ['auto', 'gaming', 'coding', 'default'];
+    const next = order[(order.indexOf(settings.profileLock || 'auto') + 1) % order.length];
     store.setProfileLock(next);
   };
 
+  const dockReservedBottom = Math.round(58 * Math.min(1.2, Math.max(0.95, viewport.scale)));
+
+  const resolveWidgetPixels = useCallback((widget) => {
+    const meta = WIDGET_CATALOG.find((c) => c.type === widget.type) || { baseWidth: 140, baseHeight: 116 };
+    const effectiveScale = ((widget.scale ?? 100) / 100) * viewport.scale;
+    const widthPx = meta.baseWidth * effectiveScale;
+    const heightPx = meta.baseHeight * effectiveScale;
+
+    const rawX = typeof widget.xPct === 'number' ? (widget.xPct / 100) * viewport.width : (widget.x ?? 16);
+    const rawY = typeof widget.yPct === 'number' ? (widget.yPct / 100) * viewport.height : (widget.y ?? 42);
+
+    const maxX = Math.max(10, viewport.width - widthPx - 10);
+    const maxY = Math.max(40, viewport.height - heightPx - dockReservedBottom);
+
+    return {
+      x: Math.round(Math.min(maxX, Math.max(10, rawX))),
+      y: Math.round(Math.min(maxY, Math.max(40, rawY))),
+      effectiveScale
+    };
+  }, [viewport, dockReservedBottom]);
+
   const handleWidgetDragStart = useCallback((e, widget) => {
-    if (!stageRef.current) return;
-    const rect = stageRef.current.getBoundingClientRect();
-    const meta = WIDGET_CATALOG.find((c) => c.type === widget.type) || { baseWidth: 160, baseHeight: 150 };
-    const sc = (widget.scale ?? 100) / 100;
-    const wPx = meta.baseWidth * sc;
-    const hPx = meta.baseHeight * sc;
+    const pos = resolveWidgetPixels(widget);
     setDraggingId(widget.id);
-    widgetDragRef.current = {
+    dragRef.current = {
+      kind: 'widget',
       id: widget.id,
       startX: e.clientX,
       startY: e.clientY,
-      origX: widget.x,
-      origY: widget.y,
-      minX: 12,
-      minY: 42,
-      maxX: Math.max(12, rect.width - wPx - 12),
-      maxY: Math.max(44, rect.height - 74 - hPx)
+      origX: pos.x,
+      origY: pos.y
     };
-  }, []);
+  }, [resolveWidgetPixels]);
 
   useEffect(() => {
-    const flushPendingDrag = () => {
-      dragRafRef.current = null;
-      const pending = pendingDragPosRef.current;
-      if (!pending) return;
-      pendingDragPosRef.current = null;
-      if (pending.kind === 'widget') {
-        store.updateWidget(pending.id, { x: pending.x, y: pending.y });
-      } else if (pending.kind === 'wallpaper') {
-        store.updateWallpaper({ posX: pending.posX, posY: pending.posY });
-      }
-    };
-
     const onPointerMove = (e) => {
-      if (wallDragRef.current) {
-        const d = wallDragRef.current;
-        pendingDragPosRef.current = {
-          kind: 'wallpaper',
+      const d = dragRef.current;
+      if (!d) return;
+
+      if (d.kind === 'wallpaper') {
+        store.updateWallpaper({
           posX: Math.min(100, Math.max(0, Math.round(d.origX - (e.clientX - d.startX) * 0.25))),
           posY: Math.min(100, Math.max(0, Math.round(d.origY - (e.clientY - d.startY) * 0.25)))
-        };
-        if (!dragRafRef.current) dragRafRef.current = requestAnimationFrame(flushPendingDrag);
+        });
         return;
       }
 
-      if (widgetDragRef.current) {
-        const d = widgetDragRef.current;
-        const x = Math.round(Math.min(d.maxX, Math.max(d.minX, d.origX + (e.clientX - d.startX))));
-        const y = Math.round(Math.min(d.maxY, Math.max(d.minY, d.origY + (e.clientY - d.startY))));
-        pendingDragPosRef.current = { kind: 'widget', id: d.id, x, y };
-        if (!dragRafRef.current) dragRafRef.current = requestAnimationFrame(flushPendingDrag);
+      if (d.kind === 'widget') {
+        const nextX = d.origX + (e.clientX - d.startX);
+        const nextY = d.origY + (e.clientY - d.startY);
+        const xPct = Number(Math.min(92, Math.max(1, (nextX / viewport.width) * 100)).toFixed(2));
+        const yPct = Number(Math.min(80, Math.max(9, (nextY / viewport.height) * 100)).toFixed(2));
+        store.updateWidget(d.id, { xPct, yPct, x: Math.round(nextX), y: Math.round(nextY) });
       }
     };
 
     const onPointerUp = () => {
-      if (dragRafRef.current) {
-        cancelAnimationFrame(dragRafRef.current);
-        flushPendingDrag();
-      }
-      wallDragRef.current = null;
-      if (widgetDragRef.current) {
-        widgetDragRef.current = null;
-        setDraggingId(null);
-      }
+      if (dragRef.current?.kind === 'widget') setDraggingId(null);
+      dragRef.current = null;
     };
 
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     return () => {
-      if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [store]);
-
-  const handleEnterEditMode = useCallback((widgetId) => {
-    setEditMode(true);
-    setSelectedWidgetId(widgetId);
-    onOpenSettings?.('widgets');
-  }, [onOpenSettings]);
-
-  const handleSelectWidget = useCallback((widgetId) => {
-    setSelectedWidgetId(widgetId);
-    if (widgetId) onOpenSettings?.('widgets');
-  }, [onOpenSettings]);
-
-  const handleCyclePreset = useCallback((id) => {
-    const w = settings.widgets.find((item) => item.id === id);
-    if (!w) return;
-    const cycle = [
-      { p: 'S', s: 78 },
-      { p: 'M', s: 100 },
-      { p: 'L', s: 124 }
-    ];
-    const idx = cycle.findIndex((c) => c.p === (w.sizePreset || 'M'));
-    const next = cycle[(idx + 1) % cycle.length];
-    store.updateWidget(id, { sizePreset: next.p, scale: next.s });
-  }, [settings.widgets, store]);
-
-  const handlePhotoUpload = useCallback((id, file) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      if (typeof ev.target?.result === 'string') {
-        store.updateWidget(id, { photoUrl: ev.target.result });
-      }
-    };
-    reader.readAsDataURL(file);
-  }, [store]);
+  }, [store, viewport.width, viewport.height]);
 
   const isPlaying = media?.status === 'Playing' || Boolean(media?.isPlaying);
-  const appIdLower = (media?.appId || '').toLowerCase();
-  const isYTMusic = media?.source === 'ytmusic' || appIdLower.includes('brave') || appIdLower.includes('chrome');
-  const isSpotifyActive = !isYTMusic && (media?.source === 'spotify' || appIdLower.includes('spotify'));
 
   const dockApps = (settings.dock?.apps || DEFAULT_DOCK_APPS).map((app) => {
     const key = app.key || app.name.toLowerCase().replace(/\s+/g, '');
-    const img = resolveIcon(key, [key, app.name]) || null;
     return {
       ...app,
-      img,
+      key,
+      img: resolveIcon(key, [key, app.name]),
       action: () => onLaunchApp({ name: app.name, target: app.target })
     };
   });
 
-  const dockChrome = getDockChrome(settings.dock, settings.theme.oledHighContrast || effectiveProfile === 'gaming');
-  const dockScale = (settings.dock.scale ?? 100) / 100;
-  const dockGap = settings.dock.spacing === 'compact' ? 6 : settings.dock.spacing === 'wide' ? 16 : 10;
+  const iconSize = Math.round(36 * Math.min(1.2, Math.max(0.9, viewport.scale)));
+  const dockGap = settings.dock.spacing === 'compact' ? 5 : settings.dock.spacing === 'wide' ? 10 : 7;
+  const dockPadX = 9;
+  const dockChrome = getDockChrome(settings.dock, settings.theme.oledHighContrast || isGaming);
+  const dockUserScale = (settings.dock.scale ?? 100) / 100;
 
   const getDockWave = (iconCenter) => {
-    if (!settings.dock.magnify || batterySaver || mousePos === null) {
-      return { sc: 1, ty: 0 };
-    }
+    if (!settings.dock.magnify || batterySaver || mousePos === null) return { sc: 1, ty: 0 };
     const dist = Math.abs(mousePos - iconCenter);
-    if (dist < 82) {
-      const factor = Math.cos((dist / 82) * (Math.PI / 2));
-      return {
-        sc: 1 + factor * 0.18,
-        ty: -factor * 5
-      };
-    }
-    return { sc: 1, ty: 0 };
+    if (dist >= 64) return { sc: 1, ty: 0 };
+    const factor = Math.cos((dist / 64) * (Math.PI / 2));
+    return { sc: 1 + factor * 0.14, ty: -factor * 3 };
   };
 
-  // Profile icon & Settings icon positions on dock
-  const profileIconCenter = 14 + dockApps.length * (44 + dockGap) + 5 + 22;
-  const profileWave = getDockWave(profileIconCenter);
-
-  const settingsIconCenter = profileIconCenter + 44 + dockGap;
-  const settingsWave = getDockWave(settingsIconCenter);
+  const profileCenter = dockPadX + dockApps.length * (iconSize + dockGap) + 6 + iconSize / 2;
+  const settingsCenter = profileCenter + iconSize + dockGap;
+  const profileWave = getDockWave(profileCenter);
+  const settingsWave = getDockWave(settingsCenter);
 
   return (
     <div
@@ -303,41 +307,43 @@ export default function HomeDashboard({
         store.updateWallpaper({ zoom: Math.min(260, Math.max(40, settings.wallpaper.zoom + (e.deltaY > 0 ? -6 : 6))) });
       }}
       style={{
-        width: '100vw',
-        height: '100vh',
-        backgroundColor: '#050608',
+        width: '100%',
+        height: '100%',
+        backgroundColor: 'var(--aura-bg)',
         position: 'relative',
         overflow: 'hidden',
-        userSelect: 'none',
         cursor: isAdjustWallpaper ? 'grab' : 'default'
       }}
     >
-      {/* ── WALLPAPER LAYER ── */}
-      <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', zIndex: 0, pointerEvents: 'none' }}>
-        <img
-          src={settings.wallpaper.url}
-          alt=""
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            objectPosition: `${settings.wallpaper.posX}% ${settings.wallpaper.posY}%`,
-            transform: `scale(${settings.wallpaper.zoom / 100})`,
-            transformOrigin: `${settings.wallpaper.posX}% ${settings.wallpaper.posY}%`,
-            filter: `brightness(${effectiveProfile === 'gaming' ? Math.min(65, settings.wallpaper.brightness) : settings.wallpaper.brightness}%) blur(${settings.wallpaper.blur}px)`,
-            transition: wallDragRef.current ? 'none' : 'transform 0.18s ease, filter 0.28s ease'
-          }}
-        />
-      </div>
+      {/* Wallpaper */}
+      {settings.wallpaper.url && (
+        <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', zIndex: 0, pointerEvents: 'none' }}>
+          <img
+            src={settings.wallpaper.url}
+            alt=""
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              objectPosition: `${settings.wallpaper.posX}% ${settings.wallpaper.posY}%`,
+              transform: `scale(${settings.wallpaper.zoom / 100})`,
+              transformOrigin: `${settings.wallpaper.posX}% ${settings.wallpaper.posY}%`,
+              filter: `brightness(${isGaming ? 32 : settings.wallpaper.brightness}%) blur(${isGaming ? 8 : settings.wallpaper.blur}px)`,
+              transition: dragRef.current?.kind === 'wallpaper' ? 'none' : 'transform 0.18s ease, filter 0.25s ease'
+            }}
+          />
+        </div>
+      )}
 
-      {/* ── WALLPAPER DRAG-TO-REFRAME SURFACE ── */}
+      {/* Wallpaper Reframe Mode */}
       {isAdjustWallpaper && (
         <>
           <div
             className="aura-no-drag"
             onPointerDown={(e) => {
               e.stopPropagation();
-              wallDragRef.current = {
+              dragRef.current = {
+                kind: 'wallpaper',
                 startX: e.clientX,
                 startY: e.clientY,
                 origX: settings.wallpaper.posX,
@@ -350,253 +356,190 @@ export default function HomeDashboard({
             className="aura-no-drag"
             style={{
               position: 'fixed',
-              bottom: '20px',
+              bottom: '12px',
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 90,
-              backgroundColor: 'rgba(15, 23, 42, 0.94)',
-              backdropFilter: 'blur(30px)',
-              border: '1px solid rgba(255, 255, 255, 0.24)',
+              backgroundColor: 'var(--aura-surface-strong)',
+              border: '1px solid var(--aura-border)',
               borderRadius: '999px',
-              padding: '8px 18px',
+              padding: '6px 14px',
               display: 'flex',
               alignItems: 'center',
-              gap: '14px',
-              boxShadow: '0 16px 40px rgba(0, 0, 0, 0.78)'
+              gap: '10px'
             }}
           >
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#f8fafc' }}>
-              Drag to frame • Scroll to zoom ({settings.wallpaper.zoom}%)
-            </span>
-            <button
-              className="aura-no-drag"
-              onClick={() => store.updateWallpaper({ posX: 50, posY: 50, zoom: 100 })}
-              style={{ backgroundColor: 'rgba(255,255,255,0.14)', border: 'none', borderRadius: '999px', padding: '5px 12px', color: '#fff', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
-            >
+            <span style={{ fontSize: '12px', fontWeight: 600 }}>Drag to frame (zoom {settings.wallpaper.zoom}%)</span>
+            <button type="button" className="aura-btn" onClick={() => store.updateWallpaper({ posX: 50, posY: 50, zoom: 100 })} style={{ padding: '4px 10px', fontSize: '11px' }}>
               Reset
             </button>
-            <button
-              className="aura-no-drag"
-              onClick={() => setIsAdjustWallpaper(false)}
-              style={{ backgroundColor: '#10b981', border: 'none', borderRadius: '999px', padding: '5px 16px', color: '#000', fontSize: '11.5px', fontWeight: 900, cursor: 'pointer' }}
-            >
-              ✓ Set Wallpaper
+            <button type="button" className="aura-btn-primary" onClick={() => setIsAdjustWallpaper(false)} style={{ padding: '5px 14px', fontSize: '11.5px' }}>
+              Done
             </button>
           </div>
         </>
       )}
 
-      {/* ── MODULAR WIDGET LAYER ── */}
-      {settings.widgets.map((widget) => (
-        <HomeWidget
-          key={widget.id}
-          widget={widget}
-          theme={settings.theme}
-          batterySaver={batterySaver}
-          editMode={editMode}
-          settingsOpen={settingsOpen}
-          isSelected={selectedWidgetId === widget.id}
-          isDragging={draggingId === widget.id}
-          media={media}
-          telemetry={telemetry}
-          calendarInfo={calendarInfo}
-          weather={weather}
-          onRefreshWeather={refreshWeather}
-          onControl={onControl}
-          onOpenDeck={onOpenSpotifyDeck}
-          onSelect={handleSelectWidget}
-          onEnterEditMode={handleEnterEditMode}
-          onRemove={store.removeWidget}
-          onCyclePreset={handleCyclePreset}
-          onDragStart={handleWidgetDragStart}
-          onPhotoUpload={handlePhotoUpload}
-        />
-      ))}
+      {/* Gaming Mode = Telemetry Only | Normal Mode = Home Widgets */}
+      {isGaming ? (
+        <GamingTelemetryHUD telemetry={telemetry} activeProcess={activeWindow.process} />
+      ) : (
+        settings.widgets.map((widget) => {
+          const resolved = resolveWidgetPixels(widget);
+          return (
+            <HomeWidget
+              key={widget.id}
+              widget={{ ...widget, x: resolved.x, y: resolved.y, scale: Math.round(resolved.effectiveScale * 100) }}
+              theme={settings.theme}
+              batterySaver={batterySaver}
+              editMode={editMode}
+              settingsOpen={settingsOpen}
+              isSelected={selectedWidgetId === widget.id}
+              isDragging={draggingId === widget.id}
+              telemetry={telemetry}
+              weather={weather}
+              onRefreshWeather={refreshWeather}
+              onSelect={(id) => {
+                setSelectedWidgetId(id);
+                if (id) onOpenSettings?.('widgets');
+              }}
+              onEnterEditMode={(id) => {
+                setEditMode(true);
+                setSelectedWidgetId(id);
+                onOpenSettings?.('widgets');
+              }}
+              onRemove={store.removeWidget}
+              onCyclePreset={(id) => {
+                const w = settings.widgets.find((item) => item.id === id);
+                if (!w) return;
+                const cycle = [{ p: 'S', s: 84 }, { p: 'M', s: 100 }, { p: 'L', s: 116 }];
+                const next = cycle[(cycle.findIndex((c) => c.p === (w.sizePreset || 'M')) + 1) % cycle.length];
+                store.updateWidget(id, { sizePreset: next.p, scale: next.s });
+              }}
+              onDragStart={handleWidgetDragStart}
+              onPhotoUpload={(id, file) => {
+                const reader = new FileReader();
+                reader.onload = (ev) => typeof ev.target?.result === 'string' && store.updateWidget(id, { photoUrl: ev.target.result });
+                reader.readAsDataURL(file);
+              }}
+            />
+          );
+        })
+      )}
 
-      {/* ── REALISTIC PROFILE COMMAND FLYOUT (Anchored Right Above Profile Dock Icon) ── */}
+      {/* Profile Popover */}
       {profileFlyoutOpen && (
         <div
           className="aura-no-drag"
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
-            bottom: '74px',
-            left: '50%',
-            transform: 'translateX(80px)',
-            width: '320px',
-            backgroundColor: 'rgba(18, 19, 26, 0.94)',
-            backdropFilter: 'blur(48px) saturate(210%)',
-            WebkitBackdropFilter: 'blur(48px) saturate(210%)',
-            borderRadius: '20px',
-            border: '1px solid rgba(255, 255, 255, 0.16)',
-            boxShadow: '0 24px 60px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.18)',
-            padding: '13px 14px',
+            bottom: `${iconSize + 20}px`,
+            right: '16px',
+            width: 'min(290px, calc(100% - 32px))',
+            backgroundColor: 'var(--aura-surface-strong)',
+            backdropFilter: 'blur(20px)',
+            borderRadius: '16px',
+            border: '1px solid var(--aura-border)',
+            boxShadow: 'var(--aura-shadow)',
+            padding: '12px',
             zIndex: 85,
             display: 'flex',
             flexDirection: 'column',
-            gap: '10px'
+            gap: '9px'
           }}
         >
-          {/* Header & Lock Mode Toggle */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-              <span
-                style={{
-                  width: '9px',
-                  height: '9px',
-                  borderRadius: '50%',
-                  backgroundColor:
-                    effectiveProfile === 'coding' ? '#38bdf8' :
-                    effectiveProfile === 'gaming' ? '#ef4444' :
-                    effectiveProfile === 'media' ? '#c084fc' : '#34d399',
-                  boxShadow: '0 0 10px currentColor'
-                }}
-              />
-              <span style={{ fontSize: '13px', fontWeight: 900, color: '#ffffff', letterSpacing: '0.02em', textTransform: 'uppercase' }}>
-                {effectiveProfile} Profile
-              </span>
-            </div>
-
-            <button
-              onClick={cycleProfileLock}
-              title="Toggle Auto or Lock to a profile"
-              style={{
-                border: '1px solid rgba(255,255,255,0.18)',
-                borderRadius: '999px',
-                padding: '3px 9px',
-                backgroundColor: settings.profileLock !== 'auto' ? 'rgba(56, 189, 248, 0.22)' : 'rgba(255,255,255,0.08)',
-                color: settings.profileLock !== 'auto' ? '#7dd3fc' : 'rgba(255,255,255,0.7)',
-                fontSize: '10px',
-                fontWeight: 800,
-                cursor: 'pointer'
-              }}
-            >
-              {settings.profileLock !== 'auto' ? `🔒 Locked` : `⚡ Auto`}
+            <span style={{ fontSize: '12.5px', fontWeight: 700, textTransform: 'capitalize' }}>
+              {effectiveProfile} profile
+            </span>
+            <button type="button" className="aura-btn" onClick={cycleProfileLock} style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 600 }}>
+              {settings.profileLock !== 'auto' ? 'Locked' : 'Auto'}
             </button>
           </div>
 
-          {activeWindow.process && (
-            <div style={{ fontSize: '10.5px', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              Window: <span style={{ color: '#fff' }}>{activeWindow.process}.exe</span> {activeWindow.title ? `· ${activeWindow.title}` : ''}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+            {[
+              { id: 'auto', label: 'Auto' },
+              { id: 'gaming', label: 'Gaming' },
+              { id: 'coding', label: 'Coding' }
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={settings.profileLock === opt.id ? 'aura-btn-primary' : 'aura-btn'}
+                onClick={() => store.setProfileLock(opt.id)}
+                style={{ height: '30px', fontSize: '11.5px' }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {effectiveProfile === 'coding' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+              {CODING_MACROS.map((cmd) => (
+                <button
+                  key={cmd.action}
+                  type="button"
+                  className="aura-btn"
+                  onClick={() => {
+                    window.electronAPI?.triggerMacro?.(cmd.action);
+                    setProfileFlyoutOpen(false);
+                  }}
+                  style={{
+                    minHeight: '34px',
+                    color: cmd.tone,
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    textAlign: 'left',
+                    padding: '0 8px',
+                    fontFamily: 'var(--font-mono)'
+                  }}
+                >
+                  $ {cmd.label}
+                </button>
+              ))}
             </div>
           )}
 
-          {/* Quick-Click Command Grid: Zero Typing Required */}
-          {effectiveProfile === 'coding' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <span style={{ fontSize: '10px', fontWeight: 800, color: '#38bdf8', letterSpacing: '0.06em' }}>
-                TAP TO RUN COMMAND
-              </span>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                {[
-                  { label: 'git status', act: 'git-status', color: '#ffffff' },
-                  { label: 'git pull', act: 'git-pull', color: '#ffffff' },
-                  { label: 'npm run dev', act: 'npm-dev', color: '#4ade80' },
-                  { label: 'npm run build', act: 'npm-build', color: '#f47292' }
-                ].map((cmd) => (
-                  <button
-                    key={cmd.label}
-                    onClick={() => {
-                      window.electronAPI?.triggerMacro?.(cmd.act);
-                      setProfileFlyoutOpen(false);
-                    }}
-                    style={{
-                      height: '34px',
-                      borderRadius: '10px',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      backgroundColor: 'rgba(255,255,255,0.06)',
-                      color: cmd.color,
-                      fontSize: '11.5px',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      padding: '0 10px',
-                      fontFamily: 'Consolas, monospace'
-                    }}
-                  >
-                    $ {cmd.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : effectiveProfile === 'gaming' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <span style={{ fontSize: '10px', fontWeight: 800, color: '#ef4444', letterSpacing: '0.06em' }}>
-                GAME MODE ACTIVE
-              </span>
-              <div style={{ backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: '10px', padding: '10px', display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#fff' }}>
-                <span>GPU: <b style={{ color: '#38bdf8' }}>{telemetry?.gpu ?? 0}%</b> ({telemetry?.gpuTemp ?? 42}°C)</span>
-                <span>CPU: <b style={{ color: '#f47292' }}>{telemetry?.cpu ?? 0}%</b></span>
-              </div>
-              <div style={{ fontSize: '10.5px', color: 'rgba(255,255,255,0.5)', lineHeight: 1.35 }}>
-                Distraction-free OLED mode active. Audio &amp; mic toggles are available directly in your Dynamic Notch above.
-              </div>
-            </div>
-          ) : effectiveProfile === 'media' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <span style={{ fontSize: '10px', fontWeight: 800, color: '#c084fc', letterSpacing: '0.06em' }}>
-                MEDIA CONTROLS
-              </span>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button
-                  onClick={() => onControl('prev')}
-                  style={{ flex: 1, height: '34px', borderRadius: '10px', border: 'none', backgroundColor: 'rgba(255,255,255,0.08)', color: '#fff', cursor: 'pointer', fontSize: '13px' }}
-                >
-                  ⏮
-                </button>
-                <button
-                  onClick={() => onControl('play-pause')}
-                  style={{ flex: 1.5, height: '34px', borderRadius: '10px', border: 'none', backgroundColor: '#a855f7', color: '#fff', fontWeight: 800, cursor: 'pointer', fontSize: '11px' }}
-                >
-                  {isPlaying ? 'PAUSE' : 'PLAY'}
-                </button>
-                <button
-                  onClick={() => onControl('next')}
-                  style={{ flex: 1, height: '34px', borderRadius: '10px', border: 'none', backgroundColor: 'rgba(255,255,255,0.08)', color: '#fff', cursor: 'pointer', fontSize: '13px' }}
-                >
-                  ⏭
-                </button>
-                <button
-                  onClick={() => { setProfileFlyoutOpen(false); onOpenSpotifyDeck(); }}
-                  style={{ flex: 1.8, height: '34px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.14)', backgroundColor: 'rgba(255,255,255,0.08)', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: '11px' }}
-                >
-                  Deck
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.6)' }}>
-              Standard desktop mode. AuraBar will automatically morph when you focus VS Code, a game, or media.
+          {isGaming && (
+            <div style={{ fontSize: '11.5px', color: 'var(--aura-text-muted)', lineHeight: 1.4 }}>
+              Widgets hidden. Showing live system telemetry only.
             </div>
           )}
         </div>
       )}
 
-      {/* ── PERMANENT BOTTOM DOCK ── */}
+      {/* Bottom Row: App Dock + Right-Side Media Control Pill */}
       <div
         className="aura-no-drag"
         style={{
           position: 'fixed',
-          bottom: '8px',
+          bottom: '6px',
           left: '50%',
-          transform: `translate3d(-50%, ${settingsOpen || isAdjustWallpaper ? '96px' : '0px'}, 0) scale(${dockScale})`,
+          transform: `translate3d(-50%, ${settingsOpen || isAdjustWallpaper ? '90px' : '0px'}, 0) scale(${dockUserScale})`,
           transformOrigin: 'bottom center',
-          transition: batterySaver ? 'none' : 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)',
+          transition: batterySaver ? 'none' : 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
           zIndex: 60,
-          pointerEvents: settingsOpen || isAdjustWallpaper ? 'none' : 'auto',
-          willChange: 'transform'
+          maxWidth: 'calc(100% - 16px)',
+          display: 'flex',
+          alignItems: 'flex-end',
+          gap: '8px',
+          pointerEvents: settingsOpen || isAdjustWallpaper ? 'none' : 'auto'
         }}
       >
+        {/* App Dock */}
         <div
           ref={dockRef}
           onMouseMove={(e) => {
             if (settings.dock.magnify && !batterySaver && dockRef.current) {
-              setMousePos((e.clientX - dockRef.current.getBoundingClientRect().left) / dockScale);
+              setMousePos((e.clientX - dockRef.current.getBoundingClientRect().left) / dockUserScale);
             }
           }}
           onMouseLeave={() => setMousePos(null)}
           style={{
-            height: '56px',
+            height: `${iconSize + 10}px`,
             backgroundColor: dockChrome.backgroundColor,
             backdropFilter: dockChrome.backdropFilter,
             WebkitBackdropFilter: dockChrome.backdropFilter,
@@ -606,80 +549,79 @@ export default function HomeDashboard({
             display: 'flex',
             alignItems: 'flex-end',
             gap: `${dockGap}px`,
-            padding: '6px 14px'
+            padding: `4px ${dockPadX}px`
           }}
         >
-          {dockApps.map((app, index) => {
-            const center = 14 + index * (44 + dockGap) + 22;
-            const { sc, ty } = getDockWave(center);
-
-            const isAppOpen =
-              openedApps.includes(app.name) ||
-              (app.id === 'app-ytmusic' && isYTMusic && isPlaying) ||
-              (app.id === 'app-brave' && isYTMusic && isPlaying) ||
-              (app.id === 'app-spotify' && isSpotifyActive && isPlaying);
-
+          {dockApps.map((app, idx) => {
+            const center = dockPadX + idx * (iconSize + dockGap) + iconSize / 2;
+            const wave = getDockWave(center);
+            const isOpen =
+              (app.key === 'ytmusic' && ytMusicPlaying) ||
+              (app.key === 'brave' && ytMusicPlaying) ||
+              (app.key === 'spotify' && spotifyPlaying);
             const isProfileMatch = app.profileKey && app.profileKey === effectiveProfile;
 
             return (
-              <div
+              <button
                 key={app.id}
-                className="aura-no-drag"
+                type="button"
                 onClick={app.action}
                 title={app.name}
+                aria-label={app.name}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  transform: `translate3d(0, ${ty}px, 0) scale(${sc})`,
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  transform: `translate3d(0, ${wave.ty}px, 0) scale(${wave.sc})`,
                   transformOrigin: 'bottom center',
-                  transition: mousePos === null ? 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+                  transition: mousePos === null ? 'transform 0.18s ease' : 'none',
                   cursor: 'pointer'
                 }}
               >
                 <div
                   style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '12px',
+                    width: `${iconSize}px`,
+                    height: `${iconSize}px`,
+                    borderRadius: '10px',
                     overflow: 'hidden',
-                    backgroundColor: '#181b24',
-                    boxShadow: isProfileMatch ? '0 0 16px rgba(56, 189, 248, 0.65)' : '0 8px 18px rgba(0,0,0,0.5)',
-                    border: isProfileMatch ? '2px solid #38bdf8' : '1px solid rgba(255,255,255,0.22)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
+                    backgroundColor: 'var(--aura-surface)',
+                    border: isProfileMatch ? '1.5px solid var(--aura-accent)' : '1px solid var(--aura-border)',
+                    display: 'grid',
+                    placeItems: 'center'
                   }}
                 >
                   {app.img ? (
                     <img src={app.img} alt={app.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
-                    <span style={{ fontSize: '13px', fontWeight: 900, color: '#ffffff' }}>
-                      {app.name.slice(0, 2).toUpperCase()}
-                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: 700 }}>{app.name.slice(0, 2).toUpperCase()}</span>
                   )}
                 </div>
-                <div
+                <span
                   style={{
-                    width: '4px',
-                    height: '4px',
+                    width: '3.5px',
+                    height: '3.5px',
                     borderRadius: '50%',
-                    marginTop: '3px',
-                    backgroundColor: settings.dock.showDots && (isAppOpen || isProfileMatch) ? 'rgba(255,255,255,0.95)' : 'transparent',
-                    boxShadow: settings.dock.showDots && (isAppOpen || isProfileMatch) ? '0 0 6px rgba(255,255,255,0.9)' : 'none'
+                    marginTop: '2px',
+                    backgroundColor: settings.dock.showDots && (isOpen || isProfileMatch) ? 'var(--aura-text)' : 'transparent'
                   }}
                 />
-              </div>
+              </button>
             );
           })}
 
-          <div style={{ width: '1px', height: '32px', backgroundColor: 'rgba(255,255,255,0.22)', alignSelf: 'center', margin: '0 2px' }} />
+          <div style={{ width: '1px', height: `${Math.round(iconSize * 0.65)}px`, backgroundColor: 'var(--aura-border)', alignSelf: 'center' }} />
 
-          {/* ── PROFILE BUTTON (Sits Right Beside Settings) ── */}
           <button
-            className="aura-no-drag"
-            onClick={() => setProfileFlyoutOpen((v) => !v)}
-            title="Open Profile Commands"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setProfileFlyoutOpen((v) => !v);
+            }}
+            title="Profile mode"
+            aria-label="Profile mode"
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -689,40 +631,35 @@ export default function HomeDashboard({
               padding: 0,
               cursor: 'pointer',
               transform: `translate3d(0, ${profileWave.ty}px, 0) scale(${profileWave.sc})`,
-              transformOrigin: 'bottom center',
-              transition: mousePos === null ? 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+              transformOrigin: 'bottom center'
             }}
           >
             <div
               style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '12px',
-                background: profileFlyoutOpen
-                  ? 'linear-gradient(145deg, #0284c7 0%, #0369a1 100%)'
-                  : 'linear-gradient(145deg, #27272a 0%, #18181b 100%)',
-                border: profileFlyoutOpen ? '1.5px solid #38bdf8' : '1px solid rgba(255,255,255,0.24)',
-                boxShadow: '0 8px 18px rgba(0,0,0,0.5)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#ffffff',
-                fontSize: '15px'
+                width: `${iconSize}px`,
+                height: `${iconSize}px`,
+                borderRadius: '10px',
+                backgroundColor: isGaming || profileFlyoutOpen ? 'var(--aura-accent)' : 'var(--aura-surface-soft)',
+                border: '1px solid var(--aura-border)',
+                display: 'grid',
+                placeItems: 'center',
+                fontSize: '10px',
+                fontWeight: 800
               }}
             >
-              {effectiveProfile === 'coding' ? '⌨' : effectiveProfile === 'gaming' ? '🎮' : effectiveProfile === 'media' ? '🎵' : '⚡'}
+              {isGaming ? 'GAM' : effectiveProfile === 'coding' ? 'DEV' : 'STD'}
             </div>
-            <div style={{ width: '4px', height: '4px', marginTop: '3px' }} />
+            <span style={{ width: '3.5px', height: '3.5px', marginTop: '2px' }} />
           </button>
 
-          {/* ── SETTINGS GEAR BUTTON ── */}
           <button
-            className="aura-no-drag"
+            type="button"
             onClick={() => {
               setProfileFlyoutOpen(false);
               onOpenSettings?.('widgets');
             }}
-            title="Open AuraBar Studio"
+            title="AuraBar settings"
+            aria-label="AuraBar settings"
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -732,34 +669,122 @@ export default function HomeDashboard({
               padding: 0,
               cursor: 'pointer',
               transform: `translate3d(0, ${settingsWave.ty}px, 0) scale(${settingsWave.sc})`,
-              transformOrigin: 'bottom center',
-              transition: mousePos === null ? 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+              transformOrigin: 'bottom center'
             }}
           >
             <div
               style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '12px',
-                background: 'linear-gradient(145deg, #3c3c44 0%, #1c1c22 100%)',
-                border: '1px solid rgba(255,255,255,0.24)',
-                boxShadow: '0 8px 18px rgba(0,0,0,0.5)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
+                width: `${iconSize}px`,
+                height: `${iconSize}px`,
+                borderRadius: '10px',
+                backgroundColor: 'var(--aura-surface-soft)',
+                border: '1px solid var(--aura-border)',
+                display: 'grid',
+                placeItems: 'center'
               }}
             >
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
+              <SettingsIcon size={17} color="var(--aura-text)" />
             </div>
-            <div style={{ width: '4px', height: '4px', marginTop: '3px' }} />
+            <span style={{ width: '3.5px', height: '3.5px', marginTop: '2px' }} />
+          </button>
+        </div>
+
+        {/* Right-Side Media Control Pill */}
+        <div
+          style={{
+            height: `${iconSize + 10}px`,
+            backgroundColor: dockChrome.backgroundColor,
+            backdropFilter: dockChrome.backdropFilter,
+            WebkitBackdropFilter: dockChrome.backdropFilter,
+            borderRadius: dockChrome.borderRadius,
+            border: dockChrome.border,
+            boxShadow: dockChrome.boxShadow,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '0 9px'
+          }}
+        >
+          <button
+            type="button"
+            onClick={onOpenSpotifyDeck}
+            title={media?.title ? `${media.title} — Open deck` : 'Open media deck'}
+            aria-label="Open media deck"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              background: 'none',
+              border: 'none',
+              padding: 0,
+              cursor: 'pointer',
+              maxWidth: '112px'
+            }}
+          >
+            <div
+              style={{
+                width: `${iconSize - 4}px`,
+                height: `${iconSize - 4}px`,
+                borderRadius: '8px',
+                overflow: 'hidden',
+                backgroundColor: 'var(--aura-surface)',
+                border: '1px solid var(--aura-border)',
+                flexShrink: 0,
+                display: 'grid',
+                placeItems: 'center'
+              }}
+            >
+              {media?.albumCover ? (
+                <img src={media.albumCover} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <PlayIcon size={12} color="var(--aura-text-muted)" />
+              )}
+            </div>
+            <div style={{ minWidth: 0, textAlign: 'left' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {media?.title || 'Idle'}
+              </div>
+              <div style={{ fontSize: '9.5px', color: 'var(--aura-text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {media?.artist || 'No track'}
+              </div>
+            </div>
+          </button>
+
+          <div style={{ width: '1px', height: `${Math.round(iconSize * 0.55)}px`, backgroundColor: 'var(--aura-border)' }} />
+
+          <button
+            type="button"
+            className="aura-btn"
+            aria-label="Previous track"
+            onClick={() => onControl('prev')}
+            style={{ width: '28px', height: '28px', borderRadius: '8px', display: 'grid', placeItems: 'center', border: 'none' }}
+          >
+            <RewindIcon size={13} color="var(--aura-text)" />
+          </button>
+
+          <button
+            type="button"
+            className="aura-btn-primary"
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            onClick={() => onControl('play-pause')}
+            style={{ width: '32px', height: '32px', display: 'grid', placeItems: 'center' }}
+          >
+            {isPlaying ? <PauseIcon size={13} color="var(--aura-text-inverse)" /> : <PlayIcon size={12} color="var(--aura-text-inverse)" />}
+          </button>
+
+          <button
+            type="button"
+            className="aura-btn"
+            aria-label="Next track"
+            onClick={() => onControl('next')}
+            style={{ width: '28px', height: '28px', borderRadius: '8px', display: 'grid', placeItems: 'center', border: 'none' }}
+          >
+            <ForwardIcon size={13} color="var(--aura-text)" />
           </button>
         </div>
       </div>
 
-      {/* ── SPATIAL SETTINGS STUDIO ── */}
+      {/* Settings Studio */}
       {settingsOpen && (
         <SettingsDock
           initialTab={settingsTab}

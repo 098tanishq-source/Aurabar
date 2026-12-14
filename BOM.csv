@@ -1,28 +1,12 @@
-Item #,Category,Component & Exact Description,Qty,Vendor / Search Term,Est. Price (INR),Why It's Mandatory
-1,Core Display,"Waveshare 8.8"" 1920×480 IPS Touch Screen",1,Robu / Amazon,"₹5,800.00",Primary desktop dashboard display.
-2,Microcontroller,Waveshare RP2040-Zero Mini Dev Board,2,Robu (RP2040-Zero),₹700.00,1 active + 1 backup in case of short circuit.
-3,Mini Screen,"0.96"" SSD1306 I2C OLED (128×64, 4-Pin)",2,Robu / Amazon,₹320.00,Dedicated hardware status/volume readout.
-4,Rotary Control,KY-040 / EC11 Rotary Encoder Module,2,Robu,₹180.00,Hardware volume dial with push button.
-5,Knob Cap,22mm Aluminum Knurled Rotary Knob Cap,1,Amazon / Robu,₹120.00,Metal dial cap to fit the 6mm encoder shaft.
-6,Switches,Outemu/Gateron Red Mechanical Switches (Pack of 5),1 pk,Meckeys / Amazon,₹200.00,The 3 physical macro keys + 2 spares.
-7,Keycaps,Blank XDA / DSA PBT Keycaps (Pack of 4–10),1 pk,Meckeys / Amazon,₹250.00,Caps to sit on top of the mechanical switches.
-8,PCB Fab,Custom 2-Layer Control Pod PCB (5 pcs),1 batch,JLCPCB,₹850.00,Manufacturing and delivery of the custom circuit board.
-9,Video Cable,Ultra-Thin Flat Ribbon Mini-HDMI to Standard HDMI (0.5m),1,Robu / Amazon,₹450.00,Thin enough to fold inside the tight 3D printed wedge.
-10,Power/Touch,90-Degree Right-Angle USB-C to USB-A Cable (0.5m),2,Amazon,₹400.00,Connects screen touch panel and RP2040 to rear hub.
-11,Internal Hub,4-Port Ultra-Slim USB 3.0 Hub Board,1,Amazon,₹420.00,"Merges touch, RP2040, and rear desk USB ports into 1 cable."
-12,Rear Extender,USB 3.0 Type-A Female Panel Mount Extension (0.3m),2,Amazon,₹480.00,Extends the internal USB hub to the rear I/O cutout.
-13,Status LEDs,3mm Diffused NeoPixel / Addressable RGB LEDs (Pack of 10),1 pk,Robu (WS2812B 5mm/3mm),₹180.00,Underglow/accent lighting inside the chassis cutouts.
-14,Logic Resistors,1/4W Metal Film Resistors Assortment Kit (300 pcs),1 box,Robu / Amazon,₹180.00,"4.7kΩ I2C pull-ups, 10kΩ switch pull-downs, and LED current limits."
-15,Capacitors,100nF (0.1uF) Ceramic Decoupling Capacitors (Pack of 20),1 pk,Robu,₹60.00,Filters electrical noise across 3.3V and 5V power rails.
-16,Pin Headers,40-Pin 2.54mm Male + Female Breakable Headers,2 sets,Robu,₹80.00,Sockets so the OLED and RP2040 can be unplugged without desoldering.
-17,Hookup Wire,28 AWG Flexible Silicone Stranded Wire Spool (6 Colors),1 kit,Robu / Amazon,₹350.00,Ultra-flexible wire for routing between boards inside the shell.
-18,Breadboard Kit,Mini 400-Point Solderless Breadboard + Jumper Wires,1 kit,Robu,₹220.00,For physical circuit prototyping before soldering onto the PCB.
-19,Threaded Inserts,M2.5 Brass Heat-Set Threaded Inserts (Pack of 20),1 pk,Robu / Amazon,₹180.00,Melted into 3D prints so screws don't strip the plastic.
-20,Screws Kit,M2.5 Stainless Steel Hex Socket Screws Kit (Lengths 4–12mm),1 kit,Amazon / Robu,₹320.00,"Fastening the front faceplate, PCB, and screen to the chassis."
-21,Rubber Feet,10mm Anti-Slip Silicone Adhesive Desk Bumpers (Pack of 8),1 pk,Amazon,₹120.00,Sticks to the bottom base so AuraBar doesn't slide when turning knobs.
-22,Solder Consumables,0.8mm Rosin-Core Lead-Free Solder Wire (50g),1 spool,Robu / Amazon,₹180.00,Solder alloy for mounting switches and pin headers.
-23,Flux,No-Clean Rosin Soldering Flux Paste (10g),1 tub,Robu,₹90.00,Cleans pad oxidation for clean joints.
-24,Insulation,Heat Shrink Tubing Assortment Kit (120 pcs),1 box,Robu / Amazon,₹150.00,Insulates exposed solder joints to prevent direct short circuits.
-25,Adhesive,1mm Thick Heavy Duty Acrylic Double-Sided Foam Tape,1 roll,Amazon,₹160.00,"Secures the 8.8"" display panel firmly against the front bezel cutout."
-26,Filament,1kg 1.75mm PLA+ 3D Printer Filament Spool (Matte Black),1 spool,Robu / Amazon (Numakers/Ender),₹950.00,Raw material to print the main wedge chassis and backplate.
-,,,,Grand Total,"₹13,390.00",
+Item,Category,Qty,Unit Price (USD),Total Price (USD),Link,Notes
+"Universal 5-inch 800x480 IPS HDMI Capacitive Touch Display",Display,1,38.12,38.12,https://www.buydisplay.com/ips-5-inch-tft-display-raspberry-pi-w-usb-touch-panel-800x480,"ER-TFT050-6-5247 base ($28.97) + 5-inch Capacitive Touch Panel option ($9.15); 120.9x89.8 mm outline fits 112x68 mm bezel"
+"Waveshare RP2040-Zero Microcontroller",Electronics,1,5.99,5.99,https://www.waveshare.com/rp2040-zero.htm,"USB-C HID controller for 5 mechanical switches and EC11 encoder"
+"Custom 2-Layer PCB (100x50 mm, 5 pcs, HASL)",PCB,1,2.00,2.00,https://jlcpcb.com/,"Minimum 5-board prototype batch in standard 2-layer green HASL finish (excluding regional shipping)"
+"Outemu 3-Pin MX Mechanical Switches (10-pack)",Controls,1,1.50,1.50,https://www.aliexpress.com/w/wholesale-outemu-mechanical-switches-10pcs.html,"Minimum 10-pack; 5 switches snap into 14x14 mm front cutouts (5 spares)"
+"EC11 Rotary Encoder (5-Pin with Push Switch)",Controls,1,1.50,1.50,https://www.aliexpress.com/w/wholesale-ec11-rotary-encoder.html,"Volume dial + mute press; mounts in 7.2 mm front bore with included nut and washer"
+"Blank 1U MX Keycaps (10-pack) & 6mm D-Shaft Rotary Knob",Controls,1,2.50,2.50,https://www.aliexpress.com/w/wholesale-blank-1u-keycaps-rotary-knob.html,"5 keycaps for the media switches and 1 rotary knob for the EC11 encoder shaft"
+"0.5m Short HDMI Cable",Cables,1,1.11,1.11,https://www.buydisplay.com/ips-5-inch-tft-display-raspberry-pi-w-usb-touch-panel-800x480,"Display video signal; routes through 35x12 mm rear port slot"
+"0.5m USB Type-C Data/Power Cables",Cables,2,0.59,1.18,https://www.buydisplay.com/ips-5-inch-tft-display-raspberry-pi-w-usb-touch-panel-800x480,"1x display power/USB touch + 1x RP2040-Zero connection to host PC"
+"M2.5 / M3 Screws, Brass Standoffs & 22AWG Hookup Wire",Hardware,1,2.00,2.00,https://www.aliexpress.com/w/wholesale-m2-m3-screw-kit.html,"Mounts display module, secures PCB, closes bottom plate, and connects panel leads"
+"3D-Printed Enclosure Parts (AuraBar-Body.stl + AuraBar-Bottom-Cover.stl)",Enclosure,1,3.00,3.00,https://cad.onshape.com/documents/1f366e112a7fa7ce5d8cfe9a/w/10bc69051749619c642c2fc5/e/c58a28332c409c6cddeef7a7,"~130g PLA filament material/local print allocation for main wedge body and 2 mm bottom cover"
+TOTAL,,,58.90,,
