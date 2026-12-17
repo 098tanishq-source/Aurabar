@@ -1,12 +1,7 @@
 Item,Category,Qty,Unit Price (USD),Total Price (USD),Link,Notes
-"Universal 5-inch 800x480 IPS HDMI Capacitive Touch Display",Display,1,38.12,38.12,https://www.buydisplay.com/ips-5-inch-tft-display-raspberry-pi-w-usb-touch-panel-800x480,"ER-TFT050-6-5247 base ($28.97) + 5-inch Capacitive Touch Panel option ($9.15); 120.9x89.8 mm outline fits 112x68 mm bezel"
-"Waveshare RP2040-Zero Microcontroller",Electronics,1,5.99,5.99,https://www.waveshare.com/rp2040-zero.htm,"USB-C HID controller for 5 mechanical switches and EC11 encoder"
-"Custom 2-Layer PCB (100x50 mm, 5 pcs, HASL)",PCB,1,2.00,2.00,https://jlcpcb.com/,"Minimum 5-board prototype batch in standard 2-layer green HASL finish (excluding regional shipping)"
-"Outemu 3-Pin MX Mechanical Switches (10-pack)",Controls,1,1.50,1.50,https://www.aliexpress.com/w/wholesale-outemu-mechanical-switches-10pcs.html,"Minimum 10-pack; 5 switches snap into 14x14 mm front cutouts (5 spares)"
-"EC11 Rotary Encoder (5-Pin with Push Switch)",Controls,1,1.50,1.50,https://www.aliexpress.com/w/wholesale-ec11-rotary-encoder.html,"Volume dial + mute press; mounts in 7.2 mm front bore with included nut and washer"
-"Blank 1U MX Keycaps (10-pack) & 6mm D-Shaft Rotary Knob",Controls,1,2.50,2.50,https://www.aliexpress.com/w/wholesale-blank-1u-keycaps-rotary-knob.html,"5 keycaps for the media switches and 1 rotary knob for the EC11 encoder shaft"
-"0.5m Short HDMI Cable",Cables,1,1.11,1.11,https://www.buydisplay.com/ips-5-inch-tft-display-raspberry-pi-w-usb-touch-panel-800x480,"Display video signal; routes through 35x12 mm rear port slot"
-"0.5m USB Type-C Data/Power Cables",Cables,2,0.59,1.18,https://www.buydisplay.com/ips-5-inch-tft-display-raspberry-pi-w-usb-touch-panel-800x480,"1x display power/USB touch + 1x RP2040-Zero connection to host PC"
-"M2.5 / M3 Screws, Brass Standoffs & 22AWG Hookup Wire",Hardware,1,2.00,2.00,https://www.aliexpress.com/w/wholesale-m2-m3-screw-kit.html,"Mounts display module, secures PCB, closes bottom plate, and connects panel leads"
-"3D-Printed Enclosure Parts (AuraBar-Body.stl + AuraBar-Bottom-Cover.stl)",Enclosure,1,3.00,3.00,https://cad.onshape.com/documents/1f366e112a7fa7ce5d8cfe9a/w/10bc69051749619c642c2fc5/e/c58a28332c409c6cddeef7a7,"~130g PLA filament material/local print allocation for main wedge body and 2 mm bottom cover"
-TOTAL,,,58.90,,
+"Elecrow 5-inch 800x480 HDMI Capacitive Touch Display (DIS05490T)",Display,1,30.90,30.90,https://www.elecrow.com/5-0-inch-hdmi-compatible-display-for-raspberry-pi-compatible-with-jetson-nano-beaglebone.html,"Includes HDMI cable, USB-A to Type-C touch/power cable, and Mini-HDMI adapter in box"
+"Waveshare RP2040-Zero Microcontroller",Electronics,1,3.99,3.99,https://www.waveshare.com/rp2040-zero.htm,"USB-C HID controller (unpopulated header version) for 5 switches and EC11 encoder"
+"Kailh MX Mechanical Switches",Controls,5,0.10,0.50,https://www.lcsc.com/product-detail/mechanical-keyboard-shaft_kailh-cpg151101s11-16_C5156480.html,"5 switches for front media controls (keycaps 3D-printed)"
+"EC11 Rotary Encoder with Push Switch & Knob Cap",Controls,1,1.18,1.18,https://robu.in/product/EC11%20Rotary%20Encoder%20Module%20with%20Knob%20Cap%20for%20Development%20Boards/,"Volume dial and mute push button (approx. Rs. 99)"
+"USB Type-C Data Cable (1m)",Cables,1,3.49,3.49,https://www.waveshare.com/pd-cable-100w.htm,"Type-C to Type-C cable; connects RP2040-Zero to host PC"
+TOTAL,,,,40.06,,
