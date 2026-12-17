@@ -22,22 +22,27 @@ AuraBar puts dedicated touch widgets and physical media controls below a primary
 
 ![AuraBar Home Screen](images/home-screen.png)
 
+## Dashboard & UI Preview
+
+![AuraBar Home Screen](images/home-screen.png)
+
 ### Dynamic Island
-![Dynamic Island](images/app/Dynamic%20Island/notch.png)
-![Control Hub](images/app/Dynamic%20Island/Control-hub.png)
-![Quick Access](images/app/Dynamic%20Island/Quick-access.png)
-![Shortcuts](images/app/Dynamic%20Island/Shortcuts.png)
-![Notifications](images/app/Dynamic%20Island/notification.png)
-![Clipboard](images/app/Dynamic%20Island/Clipboard.png)
-![Camera](images/app/Dynamic%20Island/Cam.png)
-![Notch Widgets](images/app/Dynamic%20Island/Notch-widgets.png)
-![Notch Settings](images/app/Dynamic%20Island/Notch-settings.png)
+![Dynamic Island](images/Dynamic%20Island/notch.png)
+![Control Hub](images/Dynamic%20Island/Control-hub.png)
+![Shortcuts](images/Dynamic%20Island/Shortcuts.png)
+![Notifications](images/Dynamic%20Island/notification.png)
+![Clipboard](images/Dynamic%20Island/Clipboard.png)
+![Camera](images/Dynamic%20Island/Cam.png)
+![Notch Widgets](images/Dynamic%20Island/Notch-widgets.png)
+![Notch Settings](images/Dynamic%20Island/Notch-settings.png)
+![Add-on Apps](images/Dynamic%20Island/Add-on-apps.png)
 
 ### Settings & Customization
-![Appearance Settings](images/app/settings/Appearance.png)
-![Dock Settings](images/app/settings/Dock.png)
-![Widgets](images/app/settings/Widgets.png)
-![Wallpaper](images/app/settings/wall.png)
+![Appearance Settings](images/settings/Appearance.png)
+![Dock Settings](images/settings/Dock.png)
+![Widgets](images/settings/Widgets.png)
+![Wallpaper](images/settings/wall.png)
+![YouTube Music](images/app/yt-music.png)
 
 ## Enclosure Specifications
 
