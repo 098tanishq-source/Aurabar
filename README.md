@@ -18,6 +18,9 @@ AuraBar puts dedicated touch widgets and physical media controls below a primary
 ![AuraBar 3D Enclosure](images/3d-model.png)
 ![AuraBar 3D Enclosure Front](images/3d-model-front.png)
 
+![AuraBar Hand-Wiring Diagram](images/wiring.jpg)
+*All switch and encoder inputs use internal pull-ups (`INPUT_PULLUP`, active-low to `GND`).*
+
 ## Dashboard & UI Preview
 
 ![AuraBar Home Screen](images/home-screen.png)
