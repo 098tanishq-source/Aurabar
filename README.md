@@ -18,13 +18,6 @@ AuraBar puts dedicated touch widgets and physical media controls below a primary
 ![AuraBar 3D Enclosure](images/3d-model.png)
 ![AuraBar 3D Enclosure Front](images/3d-model-front.png)
 
-![AuraBar Hand-Wiring Diagram](images/wiring.jpg)
-*All switch and encoder inputs use internal pull-ups (`INPUT_PULLUP`, active-low to `GND`).*
-
-## Dashboard & UI Preview
-
-![AuraBar Home Screen](images/home-screen.png)
-
 ## Dashboard & UI Preview
 
 ![AuraBar Home Screen](images/home-screen.png)
@@ -61,7 +54,10 @@ AuraBar puts dedicated touch widgets and physical media controls below a primary
 
 ## Electronics & Pinout
 
-The display connects directly to the host PC over HDMI and USB-A to Type-C. The RP2040-Zero runs independently as a USB HID keyboard/media device using internal pull-ups (`INPUT_PULLUP`, active-low to `GND`). *(Hand-wiring diagram coming shortly in `images/wiring.png`.)*
+The display connects directly to the host PC over HDMI and USB-A to Type-C. The RP2040-Zero runs independently as a USB HID keyboard/media device using internal pull-ups (`INPUT_PULLUP`, active-low to `GND`).
+
+![AuraBar Hand-Wiring Diagram](images/wiring.jpg)
+*All switch and encoder inputs use internal pull-ups (`INPUT_PULLUP`, active-low to `GND`).*
 
 | Control | Action | RP2040-Zero Pin | Ground |
 | :--- | :--- | :--- | :--- |
@@ -76,7 +72,7 @@ The display connects directly to the host PC over HDMI and USB-A to Type-C. The 
 
 ## Build & Setup
 
-1. **Print Enclosure:** Print `cad/AuraBar-Body.stl` and `cad/AuraBar-Bottom-Cover.stl` in PLA at `0.2 mm` layer height (`15–20%` infill).
+1. **Print Enclosure:** Print `cad/Aurabar-.stl` (or import `cad/Aurabar-3d-enclouser.step`) in PLA at `0.2 mm` layer height (`15–20%` infill).
 2. **Assemble Controls:** Snap the 5 MX switches into the front `14 × 14 mm` cutouts, fasten the EC11 encoder in the `7.2 mm` bore, and hand-wire `GP0`–`GP7` plus `GND` directly to the RP2040-Zero.
 3. **Mount Display & Route Cables:** Seat the 5-inch HDMI touch panel behind the `112 × 68 mm` bezel, route the HDMI and display USB cables through the `35 × 12 mm` rear slot, route the RP2040-Zero USB-C cable through the `14 × 8 mm` rear slot, and close the bottom plate.
 4. **Flash Firmware:** Open `firmware/aurabar_controller.ino` in Arduino IDE, select **Waveshare RP2040-Zero**, and upload.

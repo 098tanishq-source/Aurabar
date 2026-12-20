@@ -1,7 +1,8 @@
 Item,Category,Qty,Unit Price (USD),Total Price (USD),Link,Notes
 "Elecrow 5-inch 800x480 HDMI Capacitive Touch Display (DIS05490T)",Display,1,30.90,30.90,https://www.elecrow.com/5-0-inch-hdmi-compatible-display-for-raspberry-pi-compatible-with-jetson-nano-beaglebone.html,"Includes HDMI cable, USB-A to Type-C touch/power cable, and Mini-HDMI adapter in box"
 "Waveshare RP2040-Zero Microcontroller",Electronics,1,3.99,3.99,https://www.waveshare.com/rp2040-zero.htm,"USB-C HID controller (unpopulated header version) for 5 switches and EC11 encoder"
-"Kailh MX Mechanical Switches",Controls,5,0.10,0.50,https://www.lcsc.com/product-detail/mechanical-keyboard-shaft_kailh-cpg151101s11-16_C5156480.html,"5 switches for front media controls (keycaps 3D-printed)"
+"MX-Compatible Mechanical Switches (3-pin)",Controls,5,0.10,0.50,"","Replace with exact 3-pin MX switch listing before ordering (previously pointed to C5156480 hot-swap socket)"
 "EC11 Rotary Encoder with Push Switch & Knob Cap",Controls,1,1.18,1.18,https://robu.in/product/EC11%20Rotary%20Encoder%20Module%20with%20Knob%20Cap%20for%20Development%20Boards/,"Volume dial and mute push button (approx. Rs. 99)"
 "USB Type-C Data Cable (1m)",Cables,1,3.49,3.49,https://www.waveshare.com/pd-cable-100w.htm,"Type-C to Type-C cable; connects RP2040-Zero to host PC"
-TOTAL,,,,40.06,,
+"3D Printed Enclosure (PLA, Bambu Lab H2D)",Enclosure,1,10.30,10.30,https://prynth.in/custom,"Prynth instant quote: Rs. 867 (~$10.30 USD) for 250x119.1x92 mm body (163.9 cm3); confirm bottom cover before ordering"
+TOTAL,,,,50.36,,
